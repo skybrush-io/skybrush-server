@@ -75,6 +75,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command, in bytes. The default is 256 KiB, the same as the previous
   hardcoded limit.
 
+- `X-LPS-CALIB` now accepts calibration parameters in an optional
+  `parameters` object. Calibrations may report progress and may be suspended
+  to wait for the user, e.g., to move a drone to the next calibration point.
+  Clients resume suspended calibrations with `ASYNC-RESUME`. Extensions that
+  implement a local positioning system must turn their `calibrate()` method
+  into an async generator that accepts the calibration parameters.
+
 ### Fixed
 
 - MAVFTP uploads that create their parent directories (e.g., the hidden

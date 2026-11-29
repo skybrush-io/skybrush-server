@@ -107,5 +107,43 @@ schema = {
             "format": "checkbox",
             "propertyOrder": 1000,
         },
+        "wind": {
+            "title": "Wind",
+            "type": "object",
+            "description": (
+                "Simulated wind estimate reported by the virtual UAVs. The speed "
+                "and the direction change randomly around the given mean values."
+            ),
+            "properties": {
+                "enabled": {
+                    "title": "Report wind estimate",
+                    "type": "boolean",
+                    "description": "Whether the virtual UAVs report a wind estimate",
+                    "default": True,
+                    "format": "checkbox",
+                    "propertyOrder": 1,
+                },
+                "speed": {
+                    "title": "Mean speed",
+                    "type": "number",
+                    "description": "Mean horizontal wind speed, in m/s",
+                    "minimum": 0,
+                    "default": 4,
+                    "propertyOrder": 2,
+                },
+                "direction": {
+                    "title": "Mean direction",
+                    "type": "number",
+                    "description": (
+                        "Mean direction where the wind blows from, in degrees, "
+                        "clockwise from North"
+                    ),
+                    "minimum": 0,
+                    "maximum": 360,
+                    "default": 270,
+                    "propertyOrder": 3,
+                },
+            },
+        },
     }
 }

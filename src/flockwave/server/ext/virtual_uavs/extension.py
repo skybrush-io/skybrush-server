@@ -19,6 +19,7 @@ from ..base import UAVExtension
 from .driver import VirtualUAV, VirtualUAVDriver
 from .fw_upload import FIRMWARE_UPDATE_TARGET_ID
 from .placement import place_drones
+from .wind import SimulatedWind
 
 __all__ = ("construct", "dependencies")
 
@@ -134,6 +135,18 @@ class VirtualUAVProviderExtension(UAVExtension[VirtualUAVDriver]):
         driver.battery_auto_recharging = bool(
             configuration.get("battery_auto_recharging", True)
         )
+
+        # "wind" may also be a boolean that turns the wind on or off with the
+        # default settings
+        wind = configuration.get("wind", True)
+        if isinstance(wind, bool):
+            wind = {"enabled": wind}
+        if wind.get("enabled", True):
+            driver.wind = SimulatedWind(
+                speed=wind.get("speed", 4), direction=wind.get("direction", 270)
+            )
+        else:
+            driver.wind = None
 
     @property
     def delay(self):

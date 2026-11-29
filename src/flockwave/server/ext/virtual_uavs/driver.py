@@ -57,6 +57,7 @@ from flockwave.server.utils import color_to_rgb565
 from .battery import VirtualBattery
 from .fw_upload import FIRMWARE_UPDATE_TARGET_ID
 from .lights import DefaultLightController
+from .wind import SimulatedWind, VirtualWindSensor
 
 __all__ = ("VirtualUAVDriver",)
 
@@ -163,6 +164,11 @@ class VirtualUAV(UAVBase):
 
     radiation_ext: ExtensionAPIProxy | None = None
 
+    wind_sensor: VirtualWindSensor | None = None
+    """The simulated wind estimator of the UAV; `None` if the UAV does not
+    report a wind estimate.
+    """
+
     def __init__(
         self, *args, use_battery_percentage: bool, battery_auto_recharging: bool, **kwds
     ):
@@ -207,6 +213,7 @@ class VirtualUAV(UAVBase):
         self.state = VirtualUAVState.LANDED
         self.takeoff_altitude = 3
         self.target = None
+        self.wind_sensor = None
 
         self.step(0)
 
@@ -848,12 +855,15 @@ class VirtualUAV(UAVBase):
         )
 
         # Update the UAV status
+        now = monotonic()
         updates: dict[str, Any] = {
             "position": position,
             "velocity": self._velocity_ned,
             "battery": self.battery.status,
-            "light": color_to_rgb565(self._light_controller.evaluate(monotonic())),
+            "light": color_to_rgb565(self._light_controller.evaluate(now)),
         }
+        if self.wind_sensor is not None:
+            updates["wind"] = self.wind_sensor.measure(now)
         self.update_status(**updates)
 
         # Measure radiation if possible
@@ -1026,11 +1036,17 @@ class VirtualUAVDriver(UAVDriver[VirtualUAV]):
     uavs_armed_after_boot: bool
     use_battery_percentages: bool
 
+    wind: SimulatedWind | None
+    """The simulated wind shared by all UAVs of the driver; `None` if the UAVs
+    do not report a wind estimate.
+    """
+
     def __init__(self, *args, **kwds):
         super().__init__(*args, **kwds)
         self.uavs_armed_after_boot = False
         self.battery_auto_recharging = False
         self.use_battery_percentages = False
+        self.wind = None
 
     def create_uav(
         self, id: str, home: GPSCoordinate, heading: float = 0
@@ -1051,6 +1067,9 @@ class VirtualUAVDriver(UAVDriver[VirtualUAV]):
             battery_auto_recharging=self.battery_auto_recharging,
         )
         uav.boots_armed = bool(self.uavs_armed_after_boot)
+        uav.wind_sensor = (
+            VirtualWindSensor(self.wind) if self.wind is not None else None
+        )
         uav.takeoff_altitude = 3
         uav.home = home.copy()
         uav.home.amsl = None

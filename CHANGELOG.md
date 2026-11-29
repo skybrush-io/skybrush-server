@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show files uploaded to drones now contain the show ID and the trajectory
   index of the drone in their metadata section.
 
+- Virtual UAVs now report a simulated wind estimate. The wind speed and
+  direction change randomly around a mean, and each drone adds a small error of
+  its own. The new `wind` section of the `virtual_uavs` extension configures
+  the mean speed and direction or turns the feature off.
+
 ## [2.64.0] - 2026-11-23
 
 ### Added

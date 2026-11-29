@@ -117,15 +117,6 @@ class VirtualUAVProviderExtension(UAVExtension[VirtualUAVDriver]):
             for id, home, heading in zip(uav_ids, home_positions, headings)
         ]
 
-        # Get hold of the 'radiation' extension and associate it to all our
-        # UAVs
-        try:
-            radiation_ext = self.app.extension_manager.import_api("radiation")
-        except Exception:
-            radiation_ext = None
-        for uav in self.uavs:
-            uav.radiation_ext = radiation_ext
-
     def configure_driver(self, driver: VirtualUAVDriver, configuration):
         # Set whether the virtual drones should be armed after boot
         driver.uavs_armed_after_boot = bool(configuration.get("arm_after_boot"))
@@ -139,6 +130,8 @@ class VirtualUAVProviderExtension(UAVExtension[VirtualUAVDriver]):
         # "wind" may also be a boolean that turns the wind on or off with the
         # default settings
         wind = configuration.get("wind", True)
+        if wind is None:
+            wind = False
         if isinstance(wind, bool):
             wind = {"enabled": wind}
         if wind.get("enabled", True):

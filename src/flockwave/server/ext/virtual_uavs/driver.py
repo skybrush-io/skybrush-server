@@ -12,7 +12,6 @@ from typing import Any, ContextManager, NoReturn
 
 from colour import Color
 from flockwave.concurrency import delayed
-from flockwave.ext.manager import ExtensionAPIProxy
 from flockwave.gps.vectors import (
     FlatEarthCoordinate,
     FlatEarthToGPSCoordinateTransformation,
@@ -162,9 +161,7 @@ class VirtualUAV(UAVBase):
     voltages (False).
     """
 
-    radiation_ext: ExtensionAPIProxy | None = None
-
-    wind_sensor: VirtualWindSensor | None = None
+    wind_sensor: VirtualWindSensor | None
     """The simulated wind estimator of the UAV; `None` if the UAV does not
     report a wind estimate.
     """
@@ -209,7 +206,6 @@ class VirtualUAV(UAVBase):
         self.max_acceleration_z = 1
         self.max_velocity_z = 2
         self.max_velocity_xy = 10
-        self.radiation_ext = None
         self.state = VirtualUAVState.LANDED
         self.takeoff_altitude = 3
         self.target = None
@@ -866,37 +862,11 @@ class VirtualUAV(UAVBase):
             updates["wind"] = self.wind_sensor.measure(now)
         self.update_status(**updates)
 
-        # Measure radiation if possible
-        # TODO(ntamas): calculate radiation halfway between the current
-        # position and the previous one instead
-        if self.radiation_ext is not None and self.radiation_ext.loaded:
-            observed_count = self.radiation_ext.measure_at(position, seconds=dt)
-            # Okay, now we extrapolate from the observed count to the
-            # per-second intensity. This should be made smarter; for
-            # instance, we should report a new value only if we have
-            # observed enough data
-            radiation_intensity_estimate = observed_count / dt
-        else:
-            observed_count = 0
-            radiation_intensity_estimate = 0
-
         # Also update our sensors
         if mutator is not None:
             mutator.update(
                 self.thermometer,
                 {"lat": position.lat, "lon": position.lon, "value": 24.0},
-            )
-            mutator.update(
-                self.geiger_counter["averaged"],
-                {
-                    "lat": position.lat,
-                    "lon": position.lon,
-                    "value": radiation_intensity_estimate,
-                },
-            )
-            mutator.update(
-                self.geiger_counter["raw"],
-                {"lat": position.lat, "lon": position.lon, "value": observed_count},
             )
 
     def stop_trajectory(self) -> None:
@@ -941,14 +911,6 @@ class VirtualUAV(UAVBase):
         self.thermometer = device.add_channel(
             "temperature", type=object, unit="\u00b0C"
         )
-
-        device = node.add_device("geiger_counter")
-        self.geiger_counter = {
-            "raw": device.add_channel("raw_measurement", type=object, unit="counts"),
-            "averaged": device.add_channel(
-                "measurement", type=object, unit="counts/sec"
-            ),
-        }
 
     def _notify_booted(self) -> None:
         """Notifies the virtual UAV that the boot process has ended."""

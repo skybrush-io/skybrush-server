@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   systems. Extensions that implement a local positioning system should
   override `get_configuration()` along with `_configure_inner()`.
 
+- Added `RecordingMessageHub`, to be used in unit tests by the extensions
+  bundled here and also extensions hosted in external projects.
+
 ### Changed
 
 - The Crazyflie extension was moved to a separate repository and is now

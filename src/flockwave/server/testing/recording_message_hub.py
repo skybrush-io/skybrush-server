@@ -1,10 +1,4 @@
-"""Message hub for unit tests that records outbound messages instead of sending
-them to clients.
-
-The `hub` fixture in ``conftest.py`` provides an instance of this class to the
-tests; import the class from this module only if you need it for type
-annotations or for creating additional instances.
-"""
+"""Utility classes for unit tests of the server and of its extensions."""
 
 from typing import Any
 

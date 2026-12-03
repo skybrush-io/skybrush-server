@@ -13,8 +13,7 @@ from trio import open_nursery, sleep
 from flockwave.server.ext.events import keep_all, keep_first
 from flockwave.server.ext.events.extension import EventsExtension
 from flockwave.server.model.client import Client
-
-from .recording_message_hub import RecordingMessageHub
+from flockwave.server.testing import RecordingMessageHub
 
 
 class FakeClientRegistry:

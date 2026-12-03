@@ -21,8 +21,7 @@ from flockwave.server.ext.lps_dummy import (
 from flockwave.server.model import Quaternion
 from flockwave.server.model.commands import Progress, Suspend
 from flockwave.server.registries import ObjectRegistry
-
-from .recording_message_hub import RecordingMessageHub
+from flockwave.server.testing import RecordingMessageHub
 
 Vector = tuple[float, float, float]
 

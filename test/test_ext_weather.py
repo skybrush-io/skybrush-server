@@ -16,8 +16,7 @@ from flockwave.server.model.weather import (
     WeatherProvider,
     WeatherProviderError,
 )
-
-from .recording_message_hub import RecordingMessageHub
+from flockwave.server.testing import RecordingMessageHub
 
 POSITION = [474979000, 190402000]
 

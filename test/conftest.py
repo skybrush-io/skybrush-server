@@ -2,7 +2,7 @@
 
 from pytest import fixture
 
-from .recording_message_hub import RecordingMessageHub
+from flockwave.server.testing import RecordingMessageHub
 
 
 class FakeClock:

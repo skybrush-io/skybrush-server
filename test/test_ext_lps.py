@@ -33,8 +33,7 @@ from flockwave.server.model.client import Client
 from flockwave.server.model.commands import CommandExecutionStatus
 from flockwave.server.model.messages import FlockwaveResponse
 from flockwave.server.registries import ObjectRegistry
-
-from .recording_message_hub import RecordingMessageHub
+from flockwave.server.testing import RecordingMessageHub
 
 
 @fixture

@@ -17,10 +17,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its own. The new `wind` section of the `virtual_uavs` extension configures
   the mean speed and direction or turns the feature off.
 
+- `X-LPS-INF` messages now contain a `features` array that lists the optional
+  operations that the local positioning system supports (`calibrate`,
+  `configure`).
+
+- Anchors of local positioning systems now have an optional `attitude`, a
+  quaternion in `[w, x, y, z]` order, and a list of error codes in `errors`.
+
+- Added an `lps_dummy` extension that registers a local positioning system
+  with four simulated anchors that face the center of the room. One of the
+  anchors cycles through warning, error and inactive states periodically.
+  Useful for testing user interfaces without real hardware.
+
+- `X-LPS-CFG` now returns the current configuration of local positioning
+  systems. Extensions that implement a local positioning system should
+  override `get_configuration()` along with `_configure_inner()`.
+
 ### Changed
 
 - The Crazyflie extension was moved to a separate repository and is now
   added to the server as a dependency.
+
+- The message that updates the configuration of local positioning systems is
+  now called `X-LPS-SETCFG` instead of `X-LPS-CFG`, in line with `EXT-SETCFG`
+  and `SHOW-SETCFG`.
+
+- Local positioning systems now always apply their configuration
+  asynchronously. `X-LPS-SETCFG` responds with a receipt for each local
+  positioning system, and the outcome is delivered later. This includes the
+  rejection of configurations that do not match the schema of the local
+  positioning system. Extensions that implement a local positioning system
+  must turn their `_configure_inner()` method into an async method.
+
+- `X-LPS-CALIB` now accepts calibration parameters in an optional
+  `parameters` object. Calibrations may report progress and may be suspended
+  to wait for the user, e.g., to move a drone to the next calibration point.
+  Clients resume suspended calibrations with `ASYNC-RESUME`. Extensions that
+  implement a local positioning system must turn their `calibrate()` method
+  into an async generator that accepts the calibration parameters.
+
+### Fixed
+
+- The `lps` extension no longer leaks its update handlers for local
+  positioning systems that are still registered when the extension is
+  unloaded.
 
 ## [2.64.0] - 2026-11-23
 
@@ -74,13 +114,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It sets the maximum size of files uploaded with the hidden `__file_upload`
   command, in bytes. The default is 256 KiB, the same as the previous
   hardcoded limit.
-
-- `X-LPS-CALIB` now accepts calibration parameters in an optional
-  `parameters` object. Calibrations may report progress and may be suspended
-  to wait for the user, e.g., to move a drone to the next calibration point.
-  Clients resume suspended calibrations with `ASYNC-RESUME`. Extensions that
-  implement a local positioning system must turn their `calibrate()` method
-  into an async generator that accepts the calibration parameters.
 
 ### Fixed
 

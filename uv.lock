@@ -972,7 +972,7 @@ wheels = [
 
 [[package]]
 name = "flockwave-server"
-version = "2.64.0"
+version = "2.65.0"
 source = { editable = "." }
 dependencies = [
     { name = "adrenaline" },

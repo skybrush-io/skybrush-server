@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `flockwave.server.utils.asyncio_bridge`, which runs an `asyncio` event
+  loop in a worker thread and lets Trio tasks run coroutines on it.
+  Extensions can use it to work with libraries that support `asyncio` only.
+
+## [2.65.0] - 2026-12-03
+
+### Added
+
 - Show files uploaded to drones now contain the show ID and the trajectory
   index of the drone in their metadata section.
 

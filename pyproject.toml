@@ -35,7 +35,6 @@ dependencies = [
   "flockwave-parsers>=4.0.1,<5.0.0",
   "flockwave-spec[validation]>=2.15.0,<3.0.0",
   "pyledctrl>=4.1.0,<5.0.0",
-  "aiocflib>=5.3.0,<6.0.0",
   "crcmod-plus>=2.1.0,<3.0.0",
   "msgpack>=1.1.1,<2.0.0",
   "aio-usb-hotplug>=8.0.0,<9.0.0",
@@ -56,6 +55,7 @@ dependencies = [
   "pydantic>=2.13.4",
   "skybrush-ext-webui>=1.1.0",
   "certifi>=2026.10.19",
+  "skybrush-ext-crazyflie>=1.1.2",
 ]
 
 [project.scripts]
@@ -115,6 +115,7 @@ flockwave-parsers = { index = "fury" }
 flockwave-spec = { index = "fury" }
 pyledctrl = { index = "fury" }
 python-rtmidi = { index = "collmot" }
+skybrush-ext-crazyflie = { index = "fury" }
 skybrush-ext-dock = { index = "collmot" }
 skybrush-ext-firmware-update = { index = "collmot" }
 skybrush-ext-flight-report = { index = "collmot" }

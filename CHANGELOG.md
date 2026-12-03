@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its own. The new `wind` section of the `virtual_uavs` extension configures
   the mean speed and direction or turns the feature off.
 
+### Changed
+
+- The Crazyflie extension was moved to a separate repository and is now
+  added to the server as a dependency.
+
 ## [2.64.0] - 2026-11-23
 
 ### Added

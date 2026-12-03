@@ -977,7 +977,6 @@ source = { editable = "." }
 dependencies = [
     { name = "adrenaline" },
     { name = "aio-usb-hotplug" },
-    { name = "aiocflib" },
     { name = "bcrypt" },
     { name = "bidict" },
     { name = "blinker" },
@@ -1017,6 +1016,7 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "quart" },
     { name = "quart-trio" },
+    { name = "skybrush-ext-crazyflie" },
     { name = "skybrush-ext-webui" },
     { name = "trio" },
     { name = "trio-util" },
@@ -1095,7 +1095,6 @@ dev = [
 requires-dist = [
     { name = "adrenaline", specifier = ">=4.0.1,<5.0.0" },
     { name = "aio-usb-hotplug", specifier = ">=8.0.0,<9.0.0" },
-    { name = "aiocflib", specifier = ">=5.3.0,<6.0.0" },
     { name = "bcrypt", specifier = ">=5.0.0,<6.0.0" },
     { name = "bidict", specifier = ">=0.24.1,<0.25.0" },
     { name = "blinker", specifier = ">=1.9.0,<2.0.0" },
@@ -1138,6 +1137,7 @@ requires-dist = [
     { name = "python-rtmidi", marker = "extra == 'pro'", specifier = ">=1.6.0", index = "https://pypi.collmot.com/" },
     { name = "quart", specifier = ">=0.22.0,<0.23.0" },
     { name = "quart-trio", specifier = ">=0.12.0,<0.13.0" },
+    { name = "skybrush-ext-crazyflie", specifier = ">=1.1.2", index = "https://pypi.fury.io/skybrush/" },
     { name = "skybrush-ext-dock", marker = "extra == 'collmot'", specifier = ">=1.2.0", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-firmware-update", marker = "extra == 'pro'", specifier = ">=1.0.0", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-flight-report", marker = "extra == 'pro'", specifier = ">=1.0.3", index = "https://pypi.collmot.com/" },
@@ -2786,6 +2786,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/5b/00/feaeb392e96063717387ec09e6c8e38b29fe4088ddfe976470255c69792e/shapely-2.2.0-cp315-cp315t-win32.whl", hash = "sha256:778421a19085bef1fb38bc0699db1ee9b08fdd0e30a8768788d601a4371f2de0", size = 1675823, upload-time = "2026-10-07T09:17:55.022Z" },
     { url = "https://files.pythonhosted.org/packages/0e/30/0b77618f33fecbc2209c767cecca58bbf83947fc0018571542bf2b859865/shapely-2.2.0-cp315-cp315t-win_amd64.whl", hash = "sha256:287ec7602f7a114b862ae0123880e57160cebe059843a4c7028aaee9e74287f6", size = 1866197, upload-time = "2026-10-07T09:17:56.991Z" },
     { url = "https://files.pythonhosted.org/packages/06/2b/9837e94408335520f778b09067fced0a5d4b2feffa5ebf7119412eb18b00/shapely-2.2.0-cp315-cp315t-win_arm64.whl", hash = "sha256:e414c78bc81aadd76a429111a350f4ef3d05fc13019805617b524951258468e5", size = 1945749, upload-time = "2026-10-07T09:17:59.116Z" },
+]
+
+[[package]]
+name = "skybrush-ext-crazyflie"
+version = "1.1.3"
+source = { registry = "https://pypi.fury.io/skybrush/" }
+dependencies = [
+    { name = "aiocflib" },
+]
+sdist = { url = "https://pypi.fury.io/skybrush/-/ver_1Fxmv4/skybrush-ext-crazyflie-1.1.3.tar.gz", hash = "sha256:c206dfa6d3b6b7dbecc82669665b4dd5a1f93d832da60fbcd5642ce973687f51" }
+wheels = [
+    { url = "https://pypi.fury.io/skybrush/-/ver_17xQFl/skybrush_ext_crazyflie-1.1.3-py3-none-any.whl", hash = "sha256:bce37e4209b7fe4c6e33b645c00f428244b4aa9ead9b2d03118ba2cf8b0c8741" },
 ]
 
 [[package]]

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loop in a worker thread and lets Trio tasks run coroutines on it.
   Extensions can use it to work with libraries that support `asyncio` only.
 
+### Fixed
+
+- Timestamps of the logs of virtual UAVs are now set to proper UNIX
+  timestamps instead of monotonic time.
+
 ## [2.65.0] - 2026-12-03
 
 ### Added

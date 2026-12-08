@@ -7,7 +7,7 @@ from enum import Enum
 from hashlib import sha1 as firmware_hash
 from math import atan2, cos, hypot, radians, sin
 from random import choice, randint, random
-from time import monotonic
+from time import monotonic, time
 from typing import Any, ContextManager, NoReturn
 
 from colour import Color
@@ -971,7 +971,7 @@ def _build_logs_for_uav(uav: VirtualUAV, *, num_logs: int = 4) -> dict[str, Flig
             id=f"{i + 1}-{uav.id}",
             kind=FlightLogKind.TEXT,
             body=f"test flight log {i + 1} for UAV {uav.id}",
-            timestamp=int(monotonic() - (num_logs - i + 1) * 600),
+            timestamp=int(time() - (num_logs - i + 1) * 600),
         )
         for i in range(num_logs)
     }

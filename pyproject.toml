@@ -55,7 +55,7 @@ dependencies = [
   "pydantic>=2.13.4",
   "skybrush-ext-webui>=1.1.0",
   "certifi>=2026.10.19",
-  "skybrush-ext-crazyflie>=1.1.2",
+  "skybrush-ext-crazyflie>=1.2.0",
 ]
 
 [project.scripts]

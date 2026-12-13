@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loop in a worker thread and lets Trio tasks run coroutines on it.
   Extensions can use it to work with libraries that support `asyncio` only.
 
+- The `show` extension now adds a log message when the show clock reaches
+  the point of no return in case the show clock is synced to another clock
+  (such as MIDI timecode).
+
 ### Fixed
 
 - Timestamps of the logs of virtual UAVs are now set to proper UNIX

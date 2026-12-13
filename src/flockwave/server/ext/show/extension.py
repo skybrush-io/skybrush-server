@@ -309,6 +309,9 @@ class DroneShowExtension(Extension):
         if self._show_tasks is not None:
             self._show_tasks.cancel_all()
 
+            if self._should_watch_point_of_no_return:
+                self._show_tasks.start_soon(self._log_when_point_of_no_return_reached)
+
             if self._should_run_countdown:
                 self._show_tasks.start_soon(self._start_show_when_needed)
                 self._show_tasks.start_soon(self._manage_countdown_before_start)
@@ -358,6 +361,46 @@ class DroneShowExtension(Extension):
             and self._clock.start_time is not None
             and self._config.start_method is StartMethod.AUTO
         )
+
+    @property
+    def _should_watch_point_of_no_return(self) -> bool:
+        """Returns whether the show clock is slaved to another clock and a
+        point of no return is configured for the synchronization.
+        """
+        return (
+            self._clock is not None
+            and self._clock_sync.enabled
+            and self._clock_sync.primary_clock is not None
+            and self._clock_sync.point_of_no_return_seconds is not None
+        )
+
+    async def _log_when_point_of_no_return_reached(self) -> None:
+        """Logs a message each time the show clock passes the point of no
+        return while it is slaved to another clock.
+
+        The task is restarted whenever the show configuration changes. This
+        also covers changes of the primary clock.
+        """
+        assert self.log is not None
+        assert self._clock is not None
+
+        point_of_no_return = self._clock_sync.point_of_no_return_seconds
+        primary_clock = self._clock_sync.primary_clock
+        if point_of_no_return is None or primary_clock is None:
+            return
+
+        while True:
+            # Edge-triggered waiting returns only when the clock moves from
+            # before the point of no return to beyond it.
+            await wait_until(
+                self._clock, seconds=point_of_no_return, edge_triggered=True
+            )
+            self.log.info(
+                f"Show clock passed the point of no return at "
+                f"T = {point_of_no_return:g} seconds. Changes to "
+                f"clock {primary_clock.id!r} are ignored from now on.",
+                extra={"id": self._clock.id},
+            )
 
     def _sync_show_clocks_to(
         self, clock_id: str | None, time: float | None, duration: float | None

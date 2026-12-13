@@ -317,14 +317,27 @@ class TrajectorySpecification:
 
             prev_t, start = t, point
 
-    def propose_scaling_factor(self) -> int:
+    def propose_scaling_factor(self, margin: float = 0) -> int:
         """Proposes a scaling factor to use in a Skybrush binary show file when
         storing the trajectory.
+
+        Parameters:
+            margin: extra room around the bounding box of the trajectory, in
+                metres. Coordinates within this margin of the trajectory also
+                fit the proposed scaling factor. Use the margin when the drone
+                might need to modify its trajectory in flight and re-write the
+                modified trajectory in `.skyb` format.
+
+        Raises:
+            ValueError: if the margin is negative
         """
+        if margin < 0:
+            raise ValueError("margin must be non-negative")
+
         if self.is_empty:
             return 1
 
-        mins, maxs = self.bounding_box
+        mins, maxs = self.get_padded_bounding_box(margin)
 
         coords = []
         coords.extend(abs(x) for x in mins)

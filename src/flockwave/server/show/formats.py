@@ -31,6 +31,17 @@ _SKYBRUSH_BINARY_FILE_HEADER: list[bytes] = [
     b"skyb\x02\x01\x00\x00\x00\x00",
 ]
 
+_TRAJECTORY_SCALING_MARGIN: float = 5.0
+"""Extra room around the bounding box of a trajectory, in metres, used when
+calculating the scaling factor of its trajectory block.
+
+Some firmwares might modify the trajectory slightly to account for takeoff
+placement inaccuracies (like the ArduPilot Skybrush fork). Such modifications
+may be rejected if the new trajectory does not fit into the scaling factor of
+the original. The margin works around this on the GCS side, which is easier
+than re-writing the trajectory on the drone.
+"""
+
 
 async def _read_exactly(
     fp: IO[bytes],
@@ -467,7 +478,9 @@ class SkybrushBinaryShowFile:
         Parameters:
             trajectory: the trajectory to add
         """
-        scaling_factor = trajectory.propose_scaling_factor()
+        scaling_factor = trajectory.propose_scaling_factor(
+            margin=_TRAJECTORY_SCALING_MARGIN
+        )
         if scaling_factor >= 128:
             raise RuntimeError(
                 "Trajectory covers too large an area for a Skybrush binary show file"

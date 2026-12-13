@@ -1,6 +1,9 @@
+from math import floor
+
 from pytest import fixture, raises
 
 from flockwave.server.show.formats import (
+    _TRAJECTORY_SCALING_MARGIN,
     SegmentEncoder,
     ShowEvent,
     SkybrushBinaryFileFeatures,
@@ -8,7 +11,7 @@ from flockwave.server.show.formats import (
     SkybrushBinaryShowFile,
     TLVEncoder,
 )
-from flockwave.server.show.trajectory import TrajectorySegment
+from flockwave.server.show.trajectory import TrajectorySegment, TrajectorySpecification
 
 SIMPLE_SKYB_FILE_V1 = (
     # Header, version 1
@@ -337,6 +340,35 @@ class TestSkybrushBinaryFileFormat:
             )
             await f.finalize()
             assert f.get_contents() == SIMPLE_SKYB_FILE_V2
+
+    async def test_adding_trajectory_leaves_room_for_landing_correction(self):
+        # A drone at the edge of a show whose origin is far from the takeoff
+        # area; its trajectory reaches 229.09 m from the origin at most.
+        trajectory = TrajectorySpecification(
+            {
+                "version": 1,
+                "points": [
+                    [0, [-8.51, 228.98, 0], []],
+                    [10, [-8.51, 229.09, 10], []],
+                    [20, [-8.51, 228.98, 0], []],
+                ],
+            }
+        )
+        async with SkybrushBinaryShowFile.create_in_memory() as f:
+            await f.add_trajectory(trajectory)
+            await f.finalize()
+            contents = f.get_contents()
+
+        async with SkybrushBinaryShowFile.from_bytes(contents) as f:
+            blocks = await f.read_all_blocks()
+            assert blocks[0].type == SkybrushBinaryFormatBlockType.TRAJECTORY
+            scale = (await blocks[0].read())[0]
+
+        # Scale 7 would fit the trajectory itself (up to 229.375 m) but not a
+        # landing position corrected by 1 m for a placement error.
+        assert scale == 8
+        furthest = (229.09 + _TRAJECTORY_SCALING_MARGIN) * 1000 / scale
+        assert floor(furthest) <= 32767
 
     async def test_adding_block_that_is_too_large(self):
         async with SkybrushBinaryShowFile.create_in_memory() as f:

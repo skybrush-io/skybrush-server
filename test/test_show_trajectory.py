@@ -213,6 +213,29 @@ class TestTrajectorySpecification:
         # 200000 // 7 < 32767
         assert TrajectorySpecification(large_spec_json).propose_scaling_factor() == 7
 
+    def test_propose_scaling_factor_with_margin(self):
+        assert self.empty_spec.propose_scaling_factor(margin=5) == 1
+        assert self.spec.propose_scaling_factor(margin=5) == 1
+
+        # A drone at the edge of a show whose origin is far from the takeoff
+        # area. With scale 7, coordinates up to 229.375 m fit; a takeoff
+        # 1 m further out does not.
+        edge_spec = TrajectorySpecification(
+            {
+                "version": 1,
+                "points": [
+                    [0, [-8.51, 228.98, 0], []],
+                    [10, [-8.51, 229.09, 10], []],
+                    [20, [-8.51, 228.98, 0], []],
+                ],
+            }
+        )
+        assert edge_spec.propose_scaling_factor() == 7
+        assert edge_spec.propose_scaling_factor(margin=5) == 8
+
+        with raises(ValueError, match="non-negative"):
+            self.spec.propose_scaling_factor(margin=-1)
+
     def test_takeoff_time(self):
         assert self.empty_spec.takeoff_time == 0.0
         assert self.spec.takeoff_time == 7.0

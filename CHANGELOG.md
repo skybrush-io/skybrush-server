@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Timestamps of the logs of virtual UAVs are now set to proper UNIX
   timestamps instead of monotonic time.
 
+- Worked around a limitation in the ArduPilot Skybrush firmware fork that rejects
+  corrections to the landing trajectory of a show drone if the modified trajectory
+  would push it outside the limits allowed by the current multiplicative factor of
+  its encoded `.skyb` trajectory.
+
 ## [2.65.0] - 2026-12-03
 
 ### Added

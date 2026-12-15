@@ -57,9 +57,14 @@ class ClockSynchronizationHandler:
 
     The clock synchronization handler has an optional concept called "the point
     of no return". This is a threshold on the number of seconds on the secondary
-    clock. When the secondary clock is _running_ and the primary clock is
-    _adjusted_ or _stopped_ after the secondary clock has reached this point in
-    seconds, no adjustments will be done on the secondary clock.
+    clock. When the handler is _armed_ and the running secondary clock reaches
+    this point, the handler _latches_. A latched handler ignores all changes of
+    the primary clock: adjustments, stops and starts alike. The latch is
+    released only when the handler is disarmed.
+
+    In a drone light show context, the owner of the handler arms it while the show
+    is authorized to start. The latch protects a show that may already be running
+    from changes of the primary clock.
     """
 
     log: Logger | None = None
@@ -79,6 +84,12 @@ class ClockSynchronizationHandler:
 
     _enabled: bool = False
     """Whether the clock synchronization is enabled."""
+
+    _armed: bool = False
+    """Whether the handler may latch at the point of no return."""
+
+    _latched: bool = False
+    """Whether the handler has latched at the point of no return."""
 
     _primary_clock: Clock | None = None
     """The primary (main) clock to synchronize the secondary clock _to_. No changes
@@ -124,6 +135,34 @@ class ClockSynchronizationHandler:
         self._current_time = current_time
 
     @property
+    def armed(self) -> bool:
+        """Whether the handler may latch when the secondary clock reaches the
+        point of no return. Disarming the handler releases the latch.
+
+        Releasing the latch does not adjust the secondary clock. The next
+        change of the primary clock will adjust it as usual.
+        """
+        return self._armed
+
+    @armed.setter
+    def armed(self, value: bool) -> None:
+        self._armed = bool(value)
+        if not self._armed and self._latched:
+            self._latched = False
+            if self.log:
+                self.log.info(
+                    f"Point of no return released, clock {self._clock_id(self._secondary_clock)!r} "
+                    f"follows clock {self._clock_id(self._primary_clock)!r} again"
+                )
+
+    @property
+    def latched(self) -> bool:
+        """Whether the handler has latched at the point of no return. A
+        latched handler does not adjust the secondary clock.
+        """
+        return self._latched
+
+    @property
     def enabled(self) -> bool:
         """Whether the synchronization mechanism is enabled. It is guaranteed
         that the secondary clock will not be adjusted by the synchronization
@@ -156,6 +195,26 @@ class ClockSynchronizationHandler:
 
         self._secondary_clock = value
         self._update_secondary_clock()
+
+    def check_latch(self) -> bool:
+        """Latches the handler if it is armed, the synchronization is enabled
+        and the running secondary clock has reached the point of no return.
+
+        Returns:
+            whether the handler latched in this call
+        """
+        if self._latched or not self._should_latch(self._current_time()):
+            return False
+
+        self._latched = True
+        if self.log:
+            self.log.info(
+                f"Clock {self._clock_id(self._secondary_clock)!r} passed the "
+                f"point of no return at T = {self.point_of_no_return_seconds:g} "
+                f"seconds, it ignores changes of clock "
+                f"{self._clock_id(self._primary_clock)!r} from now on"
+            )
+        return True
 
     def disable(self) -> None:
         """Disables the synchronization mechanism, but does not make any changes
@@ -236,29 +295,41 @@ class ClockSynchronizationHandler:
         stopped, adjusted or reassigned.
 
         Updates the secondary clock to reflect the current state of the primary
-        clock, except when the secondary clock is running and has reached the
-        point of no return.
+        clock, except when the handler has latched at the point of no return.
         """
-        can_adjust = True
-        if (
-            self.point_of_no_return_seconds is not None
-            and self._secondary_clock is not None
-            and self._secondary_clock.running
-        ):
-            # If the secondary clock is running, we should not adjust it if it
-            # has reached the point of no return
-            now = self._current_time()
-            time_on_secondary_clock = self._secondary_clock.seconds_given_time(now)
-            if time_on_secondary_clock >= self.point_of_no_return_seconds:
-                if self.log:
-                    self.log.warning(
-                        f"Clock {self._secondary_clock.id!r} has reached "
-                        f"the point of no return, skipping adjustment"
-                    )
-                can_adjust = False
+        self.check_latch()
 
-        if can_adjust:
-            self._update_secondary_clock()
+        if self._latched:
+            if self.log and self._secondary_clock is not None:
+                self.log.warning(
+                    f"Clock {self._secondary_clock.id!r} has reached "
+                    f"the point of no return, skipping adjustment"
+                )
+            return
+
+        self._update_secondary_clock()
+
+        # The adjustment may have moved the secondary clock beyond the point
+        # of no return
+        self.check_latch()
+
+    @staticmethod
+    def _clock_id(clock: Clock | None) -> str | None:
+        return clock.id if clock is not None else None
+
+    def _should_latch(self, now: float) -> bool:
+        """Returns whether the handler should latch at the given time."""
+        point_of_no_return = self.point_of_no_return_seconds
+        secondary_clock = self._secondary_clock
+        return (
+            self._armed
+            and self._enabled
+            and self._primary_clock is not None
+            and point_of_no_return is not None
+            and secondary_clock is not None
+            and secondary_clock.running
+            and secondary_clock.seconds_given_time(now) >= point_of_no_return
+        )
 
     def _subscribe_to_or_unsubscribe_from_primary_clock(self):
         target_clock = self._primary_clock if self._enabled else None

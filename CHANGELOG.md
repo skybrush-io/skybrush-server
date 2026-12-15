@@ -14,10 +14,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Extensions can use it to work with libraries that support `asyncio` only.
 
 - The `show` extension now adds a log message when the show clock reaches
-  the point of no return in case the show clock is synced to another clock
-  (such as MIDI timecode).
+  the point of no return while the show is authorized to start and the show
+  clock is synced to another clock (such as MIDI timecode).
+
+### Changed
+
+- The point of no return of the show clock now applies only while the show is
+  authorized to start. When the show clock is synced to another clock (such as
+  MIDI timecode) and passes the point of no return, it ignores all changes of
+  the other clock until the show is deauthorized. Earlier, the point of no
+  return applied regardless of the authorization, and it was re-evaluated at
+  every change of the other clock.
 
 ### Fixed
+
+- Changes of the start time or the clock of the show no longer affect the show
+  clock beyond the point of no return. They take effect when the show is
+  deauthorized. Earlier, these changes bypassed the point of no return.
+
+- Fixed the description of the `point_of_no_return_seconds` setting of the
+  `show` extension. Stopping the external timecode beyond the point of no
+  return does not stop the show clock.
 
 - Timestamps of the logs of virtual UAVs are now set to proper UNIX
   timestamps instead of monotonic time.

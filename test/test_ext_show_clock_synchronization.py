@@ -32,10 +32,12 @@ def handler(mock_time: MockTime) -> ClockSynchronizationHandler:
 def handler_with_point_of_no_return(
     mock_time: MockTime,
 ) -> ClockSynchronizationHandler:
-    return ClockSynchronizationHandler(
+    handler = ClockSynchronizationHandler(
         point_of_no_return_seconds=-10,
         current_time=mock_time,
     )
+    handler.armed = True
+    return handler
 
 
 def test_disable_and_stop(clocks: ClockPair, handler: ClockSynchronizationHandler):
@@ -276,13 +278,14 @@ def test_clock_adjustment_beyond_point_of_no_return(
     assert secondary.ticks_given_time(now + 5) == 0
     assert not mock_logger.messages
 
-    # Now simulate an adjustment to the primary clock
+    # Now simulate an adjustment to the primary clock. The handler latches
+    # first, then skips the adjustment.
     primary.start_time = now - 10
     assert secondary.running
     assert secondary.start_time == 105
     assert secondary.ticks_given_time(now + 5) == 0
-    assert len(mock_logger.messages) == 1
-    assert mock_logger.messages[0][0] == "warning"
+    assert handler.latched
+    assert [level for level, *_ in mock_logger.messages] == ["info", "warning"]
     mock_logger.messages.clear()
 
     # Set the primary clock back to its original start time
@@ -388,3 +391,117 @@ def test_primary_clock_stop_after_point_of_no_return(
     assert secondary.running
     assert secondary.start_time == 105
     assert secondary.seconds_given_time(now) == -5
+
+
+def start_slaved_at(
+    handler: ClockSynchronizationHandler,
+    clocks: ClockPair,
+    mock_time: MockTime,
+    seconds: float,
+) -> None:
+    """Starts the secondary clock slaved to the primary clock, showing the
+    given number of seconds at the current mock time.
+    """
+    primary, secondary = clocks
+    primary.start_time = mock_time.value
+    handler.secondary_clock = secondary
+    handler.synchronize_to(primary, -seconds)
+    assert secondary.seconds_given_time(mock_time.value) == seconds
+
+
+def test_no_latch_when_not_armed(
+    clocks: ClockPair,
+    handler_with_point_of_no_return: ClockSynchronizationHandler,
+    mock_time: MockTime,
+):
+    handler = handler_with_point_of_no_return
+    handler.armed = False
+    primary, secondary = clocks
+    start_slaved_at(handler, clocks, mock_time, -5)
+
+    assert not handler.check_latch()
+
+    primary.start_time = mock_time.value - 10
+    assert not handler.latched
+    assert secondary.seconds_given_time(mock_time.value) == 5
+
+
+def test_latch_when_running_into_point_of_no_return(
+    clocks: ClockPair,
+    handler_with_point_of_no_return: ClockSynchronizationHandler,
+    mock_time: MockTime,
+):
+    handler = handler_with_point_of_no_return
+    primary, secondary = clocks
+    start_slaved_at(handler, clocks, mock_time, -15)
+    assert not handler.check_latch()
+
+    mock_time.value += 6
+    assert handler.check_latch()
+    assert handler.latched
+    assert not handler.check_latch()
+
+    # Adjustments, stops and starts are all ignored
+    start_time = secondary.start_time
+    primary.start_time = mock_time.value - 100
+    assert secondary.start_time == start_time
+    primary.start_time = None
+    assert secondary.running
+    assert secondary.start_time == start_time
+    primary.start_time = mock_time.value
+    assert secondary.start_time == start_time
+
+
+def test_latch_when_adjustment_lands_beyond_point_of_no_return(
+    clocks: ClockPair,
+    handler_with_point_of_no_return: ClockSynchronizationHandler,
+    mock_time: MockTime,
+):
+    handler = handler_with_point_of_no_return
+    primary, secondary = clocks
+    start_slaved_at(handler, clocks, mock_time, -15)
+
+    # The jump to T = +5 is applied, and the handler latches afterwards
+    primary.start_time = mock_time.value - 20
+    assert secondary.seconds_given_time(mock_time.value) == 5
+    assert handler.latched
+
+    # The jump back is ignored
+    primary.start_time = mock_time.value
+    assert secondary.seconds_given_time(mock_time.value) == 5
+
+
+def test_disarming_releases_latch_without_adjustment(
+    clocks: ClockPair,
+    handler_with_point_of_no_return: ClockSynchronizationHandler,
+    mock_time: MockTime,
+):
+    handler = handler_with_point_of_no_return
+    primary, secondary = clocks
+    start_slaved_at(handler, clocks, mock_time, -5)
+
+    primary.start_time = mock_time.value - 10
+    assert handler.latched
+    assert secondary.seconds_given_time(mock_time.value) == -5
+
+    # Releasing the latch does not touch the secondary clock
+    handler.armed = False
+    assert not handler.latched
+    assert secondary.seconds_given_time(mock_time.value) == -5
+
+    # The next change of the primary clock is applied
+    primary.start_time = mock_time.value - 20
+    assert secondary.seconds_given_time(mock_time.value) == 15
+
+
+def test_no_latch_without_synchronization(
+    clocks: ClockPair,
+    handler_with_point_of_no_return: ClockSynchronizationHandler,
+    mock_time: MockTime,
+):
+    handler = handler_with_point_of_no_return
+    _, secondary = clocks
+    handler.secondary_clock = secondary
+    secondary.start_time = mock_time.value
+
+    assert not handler.check_latch()

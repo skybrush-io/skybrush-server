@@ -45,6 +45,10 @@ class DroneShowExtension(Extension):
 
     _clock: ShowClock | None
     _clock_sync: ClockSynchronizationHandler
+    _clock_sync_deferred: bool
+    """Whether a change of the clock settings of the show was deferred because
+    the show clock was beyond the point of no return.
+    """
     _end_clock: ShowEndClock | None
     _end_clock_sync: ClockSynchronizationHandler
 
@@ -65,6 +69,7 @@ class DroneShowExtension(Extension):
 
         self._clock = None
         self._clock_sync = ClockSynchronizationHandler()
+        self._clock_sync_deferred = False
 
         self._end_clock = None
         self._end_clock_sync = ClockSynchronizationHandler()
@@ -183,7 +188,8 @@ class DroneShowExtension(Extension):
             "Default show start method: %s", self._config.start_method.describe()
         )
         self.log.info(
-            "Timecode synchronization suspends at T = %d seconds",
+            "Timecode synchronization suspends at T = %d seconds while the show "
+            "is authorized to start",
             point_of_no_return_seconds,
         )
 
@@ -297,20 +303,30 @@ class DroneShowExtension(Extension):
         assert self.app is not None
         assert self.log is not None
 
-        if any(
+        # Deauthorization releases the latch at the point of no return. This
+        # must happen before the clock settings below are applied: a single
+        # update may deauthorize the show and change its start time.
+        self._clock_sync.armed = self._config.authorized_to_start
+
+        clock_settings_changed = any(
             prop in changed for prop in ("clock", "start_time_on_clock", "duration")
-        ):
+        )
+        if clock_settings_changed or self._clock_sync_deferred:
             self._sync_show_clocks_to(
                 self._config.clock,
                 self._config.start_time_on_clock,
                 self._config.duration,
             )
 
+        # The show may have been authorized with the show clock already beyond
+        # the point of no return
+        self._clock_sync.check_latch()
+
         if self._show_tasks is not None:
             self._show_tasks.cancel_all()
 
             if self._should_watch_point_of_no_return:
-                self._show_tasks.start_soon(self._log_when_point_of_no_return_reached)
+                self._show_tasks.start_soon(self._latch_at_point_of_no_return)
 
             if self._should_run_countdown:
                 self._show_tasks.start_soon(self._start_show_when_needed)
@@ -374,19 +390,21 @@ class DroneShowExtension(Extension):
             and self._clock_sync.point_of_no_return_seconds is not None
         )
 
-    async def _log_when_point_of_no_return_reached(self) -> None:
-        """Logs a message each time the show clock passes the point of no
-        return while it is slaved to another clock.
+    async def _latch_at_point_of_no_return(self) -> None:
+        """Latches the clock synchronization handler when the show clock runs
+        past the point of no return.
+
+        The handler also checks the latch when the primary clock changes. This
+        task covers the case when the show clock simply runs past the point of
+        no return without any change of the primary clock.
 
         The task is restarted whenever the show configuration changes. This
-        also covers changes of the primary clock.
+        also covers changes of the primary clock and of the authorization.
         """
-        assert self.log is not None
         assert self._clock is not None
 
         point_of_no_return = self._clock_sync.point_of_no_return_seconds
-        primary_clock = self._clock_sync.primary_clock
-        if point_of_no_return is None or primary_clock is None:
+        if point_of_no_return is None:
             return
 
         while True:
@@ -395,12 +413,7 @@ class DroneShowExtension(Extension):
             await wait_until(
                 self._clock, seconds=point_of_no_return, edge_triggered=True
             )
-            self.log.info(
-                f"Show clock passed the point of no return at "
-                f"T = {point_of_no_return:g} seconds. Changes to "
-                f"clock {primary_clock.id!r} are ignored from now on.",
-                extra={"id": self._clock.id},
-            )
+            self._clock_sync.check_latch()
 
     def _sync_show_clocks_to(
         self, clock_id: str | None, time: float | None, duration: float | None
@@ -420,6 +433,19 @@ class DroneShowExtension(Extension):
             duration: expected duration of the show, in seconds
         """
         primary_clock: Clock | None
+
+        if self._clock_sync.latched:
+            # The show may be running already. The change takes effect after
+            # the show is deauthorized.
+            if not self._clock_sync_deferred and self.log:
+                self.log.warning(
+                    "Show clock is beyond the point of no return, the new start "
+                    "time takes effect after the show is deauthorized"
+                )
+            self._clock_sync_deferred = True
+            return
+
+        self._clock_sync_deferred = False
 
         end_time = time if time is not None else None
         if end_time is not None and duration is not None:
@@ -557,12 +583,14 @@ schema = {
             "title": "Point of no return for clock synchronization (seconds)",
             "description": (
                 "The number of seconds elapsed on the show clock that acts as "
-                'a "point of no return" threshold. The show clock will not '
-                "be synchronized to an external timecode any more if it is "
-                "running and it is beyond this time (in seconds). Stopping the "
-                "external timecode will still stop the clock even if it is "
-                "beyond the point of no return. Typically you want to set this "
-                "to a negative value."
+                'a "point of no return" threshold. When the show is authorized '
+                "to start and the show clock runs beyond this time (in seconds), "
+                "the show clock stops following the external timecode. "
+                "Adjusting, stopping or restarting the external timecode does "
+                "not affect the show clock any more, and neither do changes of "
+                "the start time. Deauthorizing the show restores the "
+                "synchronization. Typically you want to set this to a negative "
+                "value."
             ),
             "default": -10,
         },

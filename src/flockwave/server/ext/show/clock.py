@@ -203,17 +203,29 @@ class ClockSynchronizationHandler:
         Returns:
             whether the handler latched in this call
         """
-        if self._latched or not self._should_latch(self._current_time()):
+        now = self._current_time()
+        if self._latched or not self._should_latch(now):
             return False
 
         self._latched = True
-        if self.log:
-            self.log.info(
-                f"Clock {self._clock_id(self._secondary_clock)!r} passed the "
-                f"point of no return at T = {self.point_of_no_return_seconds:g} "
-                f"seconds, it ignores changes of clock "
-                f"{self._clock_id(self._primary_clock)!r} from now on"
-            )
+        if self.log and self._secondary_clock is not None:
+            # The clock may have jumped beyond the point of no return, e.g.,
+            # when the primary clock started from a later position. The log
+            # message shows the actual position of the clock.
+            seconds = self._secondary_clock.seconds_given_time(now)
+            deadline = self.point_of_no_return_seconds
+            if deadline is not None:
+                if round(seconds, 1) == round(deadline, 1):
+                    self.log.info(
+                        f"Clock {self._secondary_clock.id!r} reached the point of no "
+                        f"return at T = {deadline:g} seconds. "
+                    )
+                else:
+                    self.log.info(
+                        f"Clock {self._secondary_clock.id!r} passed the point of no "
+                        f"return (T = {deadline:g} seconds) and "
+                        f"is at T = {seconds:.1f} seconds now."
+                    )
         return True
 
     def disable(self) -> None:

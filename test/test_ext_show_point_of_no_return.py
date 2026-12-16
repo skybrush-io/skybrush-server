@@ -7,7 +7,9 @@ from logging import getLogger
 from time import time
 from unittest.mock import MagicMock
 
+from flockwave.concurrency import CancellableTaskGroup
 from pytest import LogCaptureFixture, approx, fixture
+from trio import fail_after, open_nursery, sleep
 
 from flockwave.server.ext.clocks import ClockRegistry
 from flockwave.server.ext.show.clock import ShowClock, ShowEndClock
@@ -32,6 +34,7 @@ def ext(primary: TimeElapsedSinceReferenceClock) -> Iterator[DroneShowExtension]
     ext = DroneShowExtension()
     ext.app = app
     ext.log = getLogger(__name__)
+    ext._clock_sync.log = ext.log
     ext._clock = ShowClock()
     ext._end_clock = ShowEndClock()
     ext._clock_sync.point_of_no_return_seconds = -10
@@ -119,3 +122,55 @@ def test_unregistered_clock_is_logged(
     assert "'smpte', which is not registered" in caplog.text
     assert ext._clock is not None
     assert not ext._clock.running
+
+
+def test_start_beyond_point_of_no_return_logs_actual_position(
+    ext: DroneShowExtension,
+    primary: TimeElapsedSinceReferenceClock,
+    caplog: LogCaptureFixture,
+):
+    # The timecode is stopped when the show is authorized. It starts at
+    # T = -3 seconds, beyond the point of no return at T = -10 seconds.
+    primary.reference_time = None
+    configure(ext, clock="mtc", time=100, authorized=True, authorizationScope="live")
+    assert not ext._clock_sync.latched
+
+    caplog.set_level("INFO")
+    primary.reference_time = time() - 97
+
+    # The start is applied, and further changes are ignored
+    assert ext._clock_sync.latched
+    assert show_seconds(ext) == approx(-3, abs=0.5)
+    assert "(T = -10 seconds) and is at T = -3.0 seconds now" in caplog.text
+    assert "ignores further changes of clock 'mtc'" in caplog.text
+
+
+async def test_latch_when_clock_started_later_runs_past_point_of_no_return(
+    ext: DroneShowExtension,
+    primary: TimeElapsedSinceReferenceClock,
+    caplog: LogCaptureFixture,
+):
+    caplog.set_level("INFO")
+
+    async with open_nursery() as nursery:
+        ext._show_tasks = CancellableTaskGroup(nursery)
+
+        # The timecode is stopped when the show is authorized. The watcher of
+        # the point of no return starts on a stopped show clock.
+        primary.reference_time = None
+        configure(
+            ext, clock="mtc", time=100, authorized=True, authorizationScope="live"
+        )
+        await sleep(0.05)
+
+        # The timecode starts at T = -10.2 seconds and runs past the point of
+        # no return without any further change.
+        primary.reference_time = time() - 89.8
+        assert not ext._clock_sync.latched
+
+        with fail_after(1):
+            while not ext._clock_sync.latched:
+                await sleep(0.01)
+
+        assert "(T = -10 seconds) and is at T = -10.0 seconds now" in caplog.text
+        ext._show_tasks.cancel_all()

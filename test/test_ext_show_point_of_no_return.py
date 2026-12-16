@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 from pytest import LogCaptureFixture, approx, fixture
 
+from flockwave.server.ext.clocks import ClockRegistry
 from flockwave.server.ext.show.clock import ShowClock, ShowEndClock
 from flockwave.server.ext.show.extension import DroneShowExtension
 from flockwave.server.model.clock import TimeElapsedSinceReferenceClock
@@ -24,10 +25,9 @@ def primary() -> TimeElapsedSinceReferenceClock:
 
 @fixture
 def ext(primary: TimeElapsedSinceReferenceClock) -> Iterator[DroneShowExtension]:
+    registry = ClockRegistry()
     app = MagicMock()
-    app.import_api.return_value.registry.find_by_id.side_effect = {
-        "mtc": primary
-    }.__getitem__
+    app.import_api.return_value.registry = registry
 
     ext = DroneShowExtension()
     ext.app = app
@@ -37,6 +37,7 @@ def ext(primary: TimeElapsedSinceReferenceClock) -> Iterator[DroneShowExtension]
     ext._clock_sync.point_of_no_return_seconds = -10
 
     with (
+        registry.use(primary),
         ext._config.updated_v2.connected_to(ext._on_config_updated, sender=ext._config),
         ext._clock_sync.use_secondary_clock(ext._clock),
         ext._end_clock_sync.use_secondary_clock(ext._end_clock),

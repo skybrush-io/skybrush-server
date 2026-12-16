@@ -1153,7 +1153,7 @@ requires-dist = [
     { name = "skybrush-ext-sidekick", marker = "extra == 'pro'", specifier = ">=1.2.1", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-skynet", marker = "extra == 'pro'", specifier = ">=0.6.0", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-studio", marker = "extra == 'pro'", specifier = ">=1.10.0", index = "https://pypi.collmot.com/" },
-    { name = "skybrush-ext-timecode", marker = "extra == 'pro'", specifier = ">=1.4.3", index = "https://pypi.collmot.com/" },
+    { name = "skybrush-ext-timecode", marker = "extra == 'pro'", specifier = ">=2.0.0", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-webui", specifier = ">=1.1.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "skybrush-lib-mission-planning", marker = "extra == 'pro'", specifier = ">=2.4.1", index = "https://pypi.collmot.com/" },
     { name = "skybrush-opt-rs", marker = "extra == 'pro'", index = "https://pypi.collmot.com/" },
@@ -2929,16 +2929,16 @@ wheels = [
 
 [[package]]
 name = "skybrush-ext-timecode"
-version = "1.4.3"
+version = "2.0.0"
 source = { registry = "https://pypi.collmot.com/" }
 dependencies = [
     { name = "mido" },
     { name = "python-rtmidi" },
     { name = "trio" },
 ]
-sdist = { url = "https://pypi.collmot.com/packages/skybrush_ext_timecode-1.4.3.tar.gz", hash = "sha256:7881c1fba529a99a694911ceed10c8fd948e6418c10ad75b0d5176ca83b09196" }
+sdist = { url = "https://pypi.collmot.com/packages/skybrush_ext_timecode-2.0.0.tar.gz", hash = "sha256:b40499efcc212e7a4c085c1a74a0b2bdbc3cfa4664622a5c40f7c552d70969b9" }
 wheels = [
-    { url = "https://pypi.collmot.com/packages/skybrush_ext_timecode-1.4.3-py3-none-any.whl", hash = "sha256:ffcfc1928152b971e640805d0f036faf40062233e7bcfb1b2cf70684b8cb200d" },
+    { url = "https://pypi.collmot.com/packages/skybrush_ext_timecode-2.0.0-py3-none-any.whl", hash = "sha256:823b5cda60bd2325c67b30cfc365f5b4b8a6318626ef1fe1d99c9510dcdc321f" },
 ]
 
 [[package]]

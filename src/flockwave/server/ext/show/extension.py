@@ -470,6 +470,12 @@ class DroneShowExtension(Extension):
                 primary_clock = registry.find_by_id(clock_id)
             except KeyError:
                 primary_clock = None
+                if self.log:
+                    self.log.warning(
+                        f"Show clock follows clock {clock_id!r}, which is not "
+                        "registered. The show clock stays stopped until the "
+                        "show configuration is sent again."
+                    )
 
             if primary_clock and time is not None:
                 self._clock_sync.synchronize_to(primary_clock, time)

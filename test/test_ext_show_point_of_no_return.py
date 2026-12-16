@@ -7,7 +7,7 @@ from logging import getLogger
 from time import time
 from unittest.mock import MagicMock
 
-from pytest import approx, fixture
+from pytest import LogCaptureFixture, approx, fixture
 
 from flockwave.server.ext.show.clock import ShowClock, ShowEndClock
 from flockwave.server.ext.show.extension import DroneShowExtension
@@ -25,9 +25,9 @@ def primary() -> TimeElapsedSinceReferenceClock:
 @fixture
 def ext(primary: TimeElapsedSinceReferenceClock) -> Iterator[DroneShowExtension]:
     app = MagicMock()
-    app.import_api.return_value.registry.find_by_id.side_effect = lambda clock_id: (
-        primary if clock_id == "mtc" else None
-    )
+    app.import_api.return_value.registry.find_by_id.side_effect = {
+        "mtc": primary
+    }.__getitem__
 
     ext = DroneShowExtension()
     ext.app = app
@@ -108,3 +108,13 @@ def test_switching_to_wall_clock_is_deferred(ext: DroneShowExtension):
 
     configure(ext, authorized=False)
     assert show_seconds(ext) == approx(-3600, abs=0.5)
+
+
+def test_unregistered_clock_is_logged(
+    ext: DroneShowExtension, caplog: LogCaptureFixture
+):
+    configure(ext, clock="smpte", time=95)
+
+    assert "'smpte', which is not registered" in caplog.text
+    assert ext._clock is not None
+    assert not ext._clock.running

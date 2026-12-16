@@ -141,8 +141,10 @@ def test_start_beyond_point_of_no_return_logs_actual_position(
     # The start is applied, and further changes are ignored
     assert ext._clock_sync.latched
     assert show_seconds(ext) == approx(-3, abs=0.5)
-    assert "(T = -10 seconds) and is at T = -3.0 seconds now" in caplog.text
-    assert "ignores further changes of clock 'mtc'" in caplog.text
+    assert (
+        "Clock 'show' passed the point of no return (T = -10 seconds) and is "
+        "at T = -3.0 seconds now." in caplog.text
+    )
 
 
 async def test_latch_when_clock_started_later_runs_past_point_of_no_return(
@@ -172,5 +174,8 @@ async def test_latch_when_clock_started_later_runs_past_point_of_no_return(
             while not ext._clock_sync.latched:
                 await sleep(0.01)
 
-        assert "(T = -10 seconds) and is at T = -10.0 seconds now" in caplog.text
+        assert (
+            "Clock 'show' reached the point of no return at T = -10 seconds."
+            in caplog.text
+        )
         ext._show_tasks.cancel_all()

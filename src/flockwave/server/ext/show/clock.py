@@ -218,7 +218,7 @@ class ClockSynchronizationHandler:
                 if round(seconds, 1) == round(deadline, 1):
                     self.log.info(
                         f"Clock {self._secondary_clock.id!r} reached the point of no "
-                        f"return at T = {deadline:g} seconds. "
+                        f"return at T = {deadline:g} seconds."
                     )
                 else:
                     self.log.info(

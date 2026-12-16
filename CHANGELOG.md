@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `show` extension now adds a log message when the show clock reaches
   the point of no return.
 
+- The clock registry now sends `added` and `removed` signals when a clock is
+  added to or removed from the registry.
+
 ### Changed
 
 - The point of no return of the show clock now applies only while the show is

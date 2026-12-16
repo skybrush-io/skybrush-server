@@ -47,6 +47,16 @@ class ClockRegistry(RegistryBase[Clock]):
     running or not and how it relates to the system time).
     """
 
+    added: Signal = Signal()
+    """Signal that is dispatched when a clock is added to the registry. The
+    ``clock`` argument of the signal refers to the clock that was added.
+    """
+
+    removed: Signal = Signal()
+    """Signal that is dispatched when a clock is removed from the registry. The
+    ``clock`` argument of the signal refers to the clock that was removed.
+    """
+
     clock_changed: Signal = Signal()
     """Signal that is dispatched when one of the clocks registered in the clock
     registry is changed (adjusted), started or stopped. You need to subscribe to
@@ -67,10 +77,14 @@ class ClockRegistry(RegistryBase[Clock]):
             KeyError: if the ID of the clock is already taken by a different clock
         """
         old_clock = self._entries.get(clock.id, None)
-        if old_clock is not None and old_clock != clock:
-            raise KeyError(f"Clock ID already taken: {clock.id}")
+        if old_clock is not None:
+            if old_clock != clock:
+                raise KeyError(f"Clock ID already taken: {clock.id}")
+            return
+
         self._entries[clock.id] = clock
         self._subscribe_to_clock(clock)
+        self.added.send(self, clock=clock)
 
     def remove(self, clock: Clock) -> Clock | None:
         """Removes the given clock from the registry.
@@ -101,6 +115,7 @@ class ClockRegistry(RegistryBase[Clock]):
         clock = self._entries.pop(clock_id, None)
         if clock:
             self._unsubscribe_from_clock(clock)
+            self.removed.send(self, clock=clock)
         return clock
 
     @contextmanager

@@ -47,10 +47,14 @@ class _Alarm:
         running = clock.running
 
         if edge_triggered:
+            # Wait until the clock runs and is before the target. A stopped
+            # clock does not count as being before the target as its position
+            # is meaningless.
             while True:
                 seconds_left = seconds - clock.seconds if running else None
                 if seconds_left is None or seconds_left < 0:
                     await queue_rx.receive()
+                    running = clock.running
                 else:
                     break
 

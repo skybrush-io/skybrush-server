@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `show` extension now logs a warning when the show clock is configured
   to follow a clock that is not registered.
 
+- Edge-triggered `wait_until()` calls now notice when a stopped clock starts.
+  Earlier, a call that started on a stopped clock never returned.
+
 - Timestamps of the logs of virtual UAVs are now set to proper UNIX
   timestamps instead of monotonic time.
 

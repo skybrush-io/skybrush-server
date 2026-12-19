@@ -9,6 +9,7 @@ from .autopilots import (
 )
 from .enums import MAVSeverity
 from .file_upload import DEFAULT_MAX_FILE_UPLOAD_SIZE
+from .ftp import DEFAULT_MAVFTP_MAX_IN_FLIGHT
 from .rssi import RSSIMode
 
 __all__ = ("schema",)
@@ -319,6 +320,21 @@ schema = {
             ),
             "default": DEFAULT_MAX_FILE_UPLOAD_SIZE,
             "propertyOrder": 15000,
+        },
+        "mavftp_max_in_flight": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256,
+            "title": "Maximum MAVFTP upload packets in flight",
+            "description": (
+                "Maximum number of unacknowledged upload packets per drone. "
+                "The window adapts gradually to smoothed RADIO_STATUS.txbuf (free "
+                "transmit-buffer percentage). Zero, missing, invalid or "
+                "older-than-five-second reports use one packet. Set to 1 "
+                "to disable pipelining."
+            ),
+            "default": DEFAULT_MAVFTP_MAX_IN_FLIGHT,
+            "propertyOrder": 16000,
         },
         # packet_loss is an advanced setting and is not included here
     }

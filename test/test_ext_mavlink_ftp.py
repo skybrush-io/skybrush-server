@@ -1,29 +1,35 @@
 """Tests for the MAVFTP implementation of the MAVLink extension."""
 
 from base64 import b64encode
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from errno import EEXIST, ENOENT
+from itertools import cycle, islice
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from flockwave.concurrency import FixedRetryPolicy
 from pytest import fixture, mark, raises
-from trio import CancelScope, current_time, sleep_forever
+from trio import CancelScope, TooSlowError, current_time, sleep, sleep_forever
 from trio.lowlevel import checkpoint
 
 from flockwave.server.errors import CommandInvocationError
 from flockwave.server.ext.mavlink.driver import MAVLinkDriver, MAVLinkUAV
+from flockwave.server.ext.mavlink.enums import MAVMessageType
+from flockwave.server.ext.mavlink.extension import MAVLinkDronesExtension
 from flockwave.server.ext.mavlink.file_upload import DEFAULT_MAX_FILE_UPLOAD_SIZE
 from flockwave.server.ext.mavlink.ftp import (
     _MAVFTP_CLEANUP_TIMEOUT,
     _MAVFTP_RESET_TIMEOUT,
+    DEFAULT_MAVFTP_MAX_IN_FLIGHT,
     MAVFTP,
     MAVFTPErrorCode,
     MAVFTPMessage,
     MAVFTPOpCode,
     OperationNotAcknowledgedError,
 )
+from flockwave.server.ext.mavlink.rssi import RSSIMode
 from flockwave.server.model.commands import Progress
 from flockwave.server.show.utils import crc32_mavftp as crc32
 
@@ -58,6 +64,7 @@ class FakeMAVFTPServer:
         self.opcodes: list[int] = []
         self.on_request: Callable[[MAVFTPMessage], None] | None = None
         self.drop_request: Callable[[MAVFTPMessage], bool] | None = None
+        self.before_reply: Callable[[MAVFTPMessage], Awaitable[None]] | None = None
         self._sessions: dict[int, str] = {}
         self._next_session_id = 1
         self._report_exists_as_errno = report_exists_as_errno
@@ -81,7 +88,12 @@ class FakeMAVFTPServer:
             await sleep_forever()
 
         reply = self._handle(request)
-        return FakeMAVLinkMessage(payload=reply.encode((seq_no + 1) % 65536))
+        if self.before_reply:
+            await self.before_reply(request)
+        response = FakeMAVLinkMessage(payload=reply.encode((seq_no + 1) % 65536))
+        if wait_for_response is not None:
+            assert wait_for_response[1](response)
+        return response
 
     @staticmethod
     def _normalize(path: bytes) -> str:
@@ -145,7 +157,9 @@ class FakeMAVFTPServer:
 
     def _handle(self, request: MAVFTPMessage) -> MAVFTPMessage:
         opcode = request.opcode
-        path = self._normalize(request.data)
+        path = (
+            "" if opcode == MAVFTPOpCode.WRITE_FILE else self._normalize(request.data)
+        )
         self.opcodes.append(opcode)
 
         if opcode in (MAVFTPOpCode.CREATE_DIRECTORY, MAVFTPOpCode.CREATE_FILE):
@@ -175,6 +189,8 @@ class FakeMAVFTPServer:
 
         elif opcode == MAVFTPOpCode.WRITE_FILE:
             content = self.files[self._sessions[request.session_id]]
+            if request.offset > len(content):
+                content.extend(b"\x00" * (request.offset - len(content)))
             content[request.offset : request.offset + len(request.data)] = request.data
             return self._ack(session_id=request.session_id)
 
@@ -355,8 +371,265 @@ async def test_put_without_parents_fails_on_missing_dir(ftp: MAVFTP):
         await ftp.put(b"data", "/APM/scripts/foo.lua")
 
 
+@mark.parametrize("window", [1, 3, 11])
+@mark.parametrize("size", [0, 100, 239 * 15, 239 * 15 + 17])
+async def test_put_upload_window(
+    server: FakeMAVFTPServer, autojump_clock, window: int, size: int
+):
+    data = bytes(index % 251 for index in range(size))
+    pending = 0
+    peak = 0
+
+    async def delay_write_reply(request: MAVFTPMessage) -> None:
+        nonlocal pending, peak
+        if request.opcode == MAVFTPOpCode.WRITE_FILE:
+            pending += 1
+            peak = max(peak, pending)
+            try:
+                await sleep(0.01)
+            finally:
+                pending -= 1
+        elif request.opcode in (
+            MAVFTPOpCode.TERMINATE_SESSION,
+            MAVFTPOpCode.CALC_FILE_CRC32,
+        ):
+            assert pending == 0
+
+    server.before_reply = delay_write_reply
+    ftp = MAVFTP(server, upload_window_size=lambda: window)  # ty:ignore[invalid-argument-type]
+    async with ftp.put_gen(data, "/foo.bin") as events:
+        percentages = [event.percentage or 0 async for event in events]
+
+    assert peak == min(window, (size + 238) // 239)
+    assert percentages[0] == 0
+    assert percentages[-1] == 100
+    assert percentages == sorted(percentages)
+    assert server.files["foo.bin"] == data
+    assert not server._sessions
+
+
+@mark.parametrize(("initial_window", "next_window"), [(3, 1), (1, 3)])
+async def test_put_adapts_upload_window(
+    server: FakeMAVFTPServer, autojump_clock, initial_window: int, next_window: int
+):
+    window = initial_window
+    pending = set()
+    peak = 0
+    initial_replies = set()
+
+    async def delay_write_reply(request: MAVFTPMessage) -> None:
+        nonlocal window, peak
+        if request.opcode != MAVFTPOpCode.WRITE_FILE:
+            return
+        if request.offset >= initial_window * 239 and next_window == 1:
+            # Shrinking the window must drain the whole initial batch first.
+            assert len(initial_replies) == initial_window
+            assert not pending
+        pending.add(request.offset)
+        peak = max(peak, len(pending))
+        await sleep(0.001 * (request.offset // 239 + 1))
+        pending.remove(request.offset)
+        if request.offset < initial_window * 239:
+            initial_replies.add(request.offset)
+        window = next_window
+
+    server.before_reply = delay_write_reply
+    ftp = MAVFTP(server, upload_window_size=lambda: window)  # ty:ignore[invalid-argument-type]
+    data = b"x" * (239 * 10)
+    await ftp.put(data, "/foo.bin")
+    assert peak == 3
+    assert server.files["foo.bin"] == data
+
+
+async def test_put_retries_lost_requests_and_replies_with_reordered_acks(
+    server: FakeMAVFTPServer, autojump_clock
+):
+    attempts: dict[int, int] = {}
+    acknowledged_offsets = []
+
+    def count_write(request: MAVFTPMessage) -> None:
+        if request.opcode == MAVFTPOpCode.WRITE_FILE:
+            attempts[request.offset] = attempts.get(request.offset, 0) + 1
+
+    def drop_first_write(request: MAVFTPMessage) -> bool:
+        return (
+            request.opcode == MAVFTPOpCode.WRITE_FILE
+            and request.offset == 0
+            and attempts[0] == 1
+        )
+
+    async def delay_write_reply(request: MAVFTPMessage) -> None:
+        if request.opcode != MAVFTPOpCode.WRITE_FILE:
+            return
+        if request.offset == 239 and attempts[239] == 1:
+            await sleep_forever()  # Write succeeded, but its ACK was lost.
+        await sleep(0.001)
+        acknowledged_offsets.append(request.offset)
+
+    server.on_request = count_write
+    server.drop_request = drop_first_write
+    server.before_reply = delay_write_reply
+    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    # Exercise sequence-number rollover while requests overlap.
+    ftp._seq = islice(cycle(range(65536)), 65532, None)
+    data = bytes(range(251)) * 10
+    await ftp.put(data, "/foo.bin")
+
+    assert attempts[0] == attempts[239] == 2
+    assert all(count == 1 for offset, count in attempts.items() if offset > 239)
+    assert acknowledged_offsets[0] == 478
+    assert server.files["foo.bin"] == data
+
+
+async def test_put_pipeline_timeout_cancels_other_writes(
+    server: FakeMAVFTPServer, autojump_clock
+):
+    pending = 0
+
+    async def delay_write_reply(request: MAVFTPMessage) -> None:
+        nonlocal pending
+        if request.opcode == MAVFTPOpCode.WRITE_FILE:
+            pending += 1
+            try:
+                # Other writes continue succeeding while offset zero times out.
+                # They must not reset its retry budget or extend its deadline.
+                await sleep(0.009)
+            finally:
+                pending -= 1
+        elif request.opcode == MAVFTPOpCode.TERMINATE_SESSION:
+            assert pending == 0
+
+    server.drop_request = lambda request: (
+        request.opcode == MAVFTPOpCode.WRITE_FILE and request.offset == 0
+    )
+    server.before_reply = delay_write_reply
+    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    ftp._retry_policy = FixedRetryPolicy(max_retries=1, timeout=0.01)
+    started_at = current_time()
+    with raises(TooSlowError):
+        await ftp.put(b"x" * 5000, "/foo.bin")
+    assert current_time() - started_at < 0.021
+    assert pending == 0
+    assert not server._sessions
+    assert server.opcodes[-1] == MAVFTPOpCode.TERMINATE_SESSION
+    assert MAVFTPOpCode.CALC_FILE_CRC32 not in server.opcodes
+
+
+async def test_put_pipeline_nak_preserves_exception_and_closes_session(
+    server: FakeMAVFTPServer, autojump_clock
+):
+    original_handle = server._handle
+
+    def reject_write(request: MAVFTPMessage) -> MAVFTPMessage:
+        if request.opcode == MAVFTPOpCode.WRITE_FILE:
+            return server._nak(MAVFTPErrorCode.FILE_PROTECTED)
+        return original_handle(request)
+
+    server._handle = reject_write
+    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    with raises(OperationNotAcknowledgedError) as ex:
+        await ftp.put(b"x" * 5000, "/foo.bin")
+    assert ex.value.code == MAVFTPErrorCode.FILE_PROTECTED
+    assert not server._sessions
+
+
+async def test_put_pipeline_closes_session_when_progress_consumer_stops(
+    server: FakeMAVFTPServer, autojump_clock
+):
+    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    async with ftp.put_gen(b"x" * 5000, "/foo.bin") as events:
+        async for event in events:
+            if event.percentage:
+                break
+    assert not server._sessions
+
+
+@mark.parametrize("rssi_mode", list(RSSIMode))
+@mark.parametrize(
+    ("txbuf", "expected"),
+    [(0, 1), (1, 5), (10, 5), (50, 5), (99, 5), (100, 5), (101, 1), (255, 1)],
+)
+def test_uav_mavftp_upload_window(txbuf: int, expected: int, rssi_mode: RSSIMode):
+    uav = MAVLinkUAV("42", MAVLinkDriver())
+    uav._rssi_mode = rssi_mode
+    message = SimpleNamespace(
+        txbuf=txbuf, rssi=200, get_msgId=lambda: MAVMessageType.RADIO_STATUS
+    )
+    uav.handle_message_radio_status(message)
+    assert uav.mavftp_upload_window_size == expected
+
+
+def test_uav_mavftp_upload_window_missing_and_stale_reports():
+    uav = MAVLinkUAV("42", MAVLinkDriver())
+    assert uav.mavftp_upload_window_size == 1
+    uav.handle_message_radio_status(
+        SimpleNamespace(txbuf=100, get_msgId=lambda: MAVMessageType.RADIO_STATUS)
+    )
+    assert uav.mavftp_upload_window_size == 5
+    uav._last_messages[MAVMessageType.RADIO_STATUS].timestamp -= 6
+    assert uav.mavftp_upload_window_size == 1
+
+
+@mark.parametrize(("maximum", "expected"), [(1, 1), (5, 5), (21, 5)])
+async def test_uav_mavftp_upload_uses_configured_window(
+    server: FakeMAVFTPServer, maximum: int, expected: int
+):
+    driver = MAVLinkDriver()
+    driver.mavftp_max_in_flight = maximum
+    driver.send_packet = server  # ty:ignore[invalid-assignment]
+    uav = MAVLinkUAV("42", driver)
+    uav.handle_message_radio_status(
+        SimpleNamespace(txbuf=50, get_msgId=lambda: MAVMessageType.RADIO_STATUS)
+    )
+    ftp = MAVFTP.for_uav(uav)
+    assert ftp._upload_window_size() == expected
+    await ftp.put(b"test", "/foo.bin")
+
+
+@mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
+        (1, 1),
+        (25, 25),
+        (0, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
+        (-1, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
+        (257, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
+        ("invalid", DEFAULT_MAVFTP_MAX_IN_FLIGHT),
+    ],
+)
+def test_mavftp_max_in_flight_configuration(value, expected: int):
+    extension = MAVLinkDronesExtension()
+    extension.log = Mock()
+    driver = MAVLinkDriver()
+    extension.configure_driver(driver, {"mavftp_max_in_flight": value})
+    assert driver.mavftp_max_in_flight == expected
+
+
+@mark.parametrize("override", [None, "", "uav-{0}"])
+def test_mavlink_network_id_format_from_web_form(override):
+    extension = MAVLinkDronesExtension()
+    extension.log = Mock()
+    configuration = {
+        "id_format": "{0:02}",
+        "mavftp_max_in_flight": 5,
+        "networks": {"mav": {"connections": ["default"]}},
+    }
+    if override is not None:
+        configuration["networks"]["mav"]["id_format"] = override
+    specs = extension._get_network_specifications_from_configuration(configuration)
+    expected_format = override or "{0:02}"
+    assert specs["mav"].id_format == expected_format
+    assert specs["mav"].id_format.format(1, "mav") != specs["mav"].id_format.format(
+        2, "mav"
+    )
+    assert configuration["mavftp_max_in_flight"] == 5
+
+
+@mark.parametrize("window", [1, 11])
 async def test_put_cancelled_mid_transfer_releases_file_handle(
     server: FakeMAVFTPServer,
+    window: int,
 ):
     data = b"-- test script\n" * 100  # spans multiple chunks
 
@@ -369,7 +642,7 @@ async def test_put_cancelled_mid_transfer_releases_file_handle(
         server.on_request = cancel_on_first_write
 
         # Same setup as in MAVLinkDriver.upload_show()
-        async with aclosing(MAVFTP(server)) as ftp:  # ty:ignore[invalid-argument-type]
+        async with aclosing(MAVFTP(server, upload_window_size=lambda: window)) as ftp:  # ty:ignore[invalid-argument-type]
             await ftp.put(data, "/foo.txt")
 
     assert scope.cancelled_caught
@@ -433,8 +706,9 @@ async def test_close_retries_reset_beyond_cleanup_timeout(
     assert not server._sessions
 
 
+@mark.parametrize("window", [1, 11])
 async def test_put_cancelled_on_dead_link_finishes_quickly(
-    server: FakeMAVFTPServer, autojump_clock
+    server: FakeMAVFTPServer, autojump_clock, window: int
 ):
     data = b"-- test script\n" * 100  # spans multiple chunks
     cancelled_at: float | None = None
@@ -451,7 +725,7 @@ async def test_put_cancelled_on_dead_link_finishes_quickly(
 
         server.on_request = cancel_on_first_write
 
-        async with aclosing(MAVFTP(server)) as ftp:  # ty:ignore[invalid-argument-type]
+        async with aclosing(MAVFTP(server, upload_window_size=lambda: window)) as ftp:  # ty:ignore[invalid-argument-type]
             await ftp.put(data, "/foo.txt")
 
     assert scope.cancelled_caught
@@ -462,8 +736,10 @@ async def test_put_cancelled_on_dead_link_finishes_quickly(
 
 
 async def test_uav_upload_file(server: FakeMAVFTPServer):
-    # MAVFTP.for_uav() needs nothing but uav.driver.send_packet()
-    uav = SimpleNamespace(driver=SimpleNamespace(send_packet=server))
+    uav = SimpleNamespace(
+        driver=SimpleNamespace(send_packet=server),
+        mavftp_upload_window_size=1,
+    )
     data = b"-- test script\n" * 100
 
     events = [
@@ -501,7 +777,7 @@ def driver_and_uav(server: FakeMAVFTPServer):
         max_file_upload_size=DEFAULT_MAX_FILE_UPLOAD_SIZE,
         send_packet=server,
     )
-    uav = SimpleNamespace(id="42", driver=driver)
+    uav = SimpleNamespace(id="42", driver=driver, mavftp_upload_window_size=1)
     uav.upload_file = lambda *args: MAVLinkUAV.upload_file(uav, *args)  # ty:ignore[invalid-argument-type]
     return driver, uav
 

@@ -761,14 +761,6 @@ class MAVLinkNetwork:
         Parameters:
             channel: a Trio receive channel that yields inbound MAVLink messages.
         """
-        # We need to respond to RADIO_STATUS messages only if we are parsing the
-        # RSSI values from there, otherwise they can be ignored
-        radio_status_handler = (
-            self._handle_message_radio_status
-            if self._rssi_mode is RSSIMode.RADIO_STATUS
-            else nop
-        )
-
         handlers = {
             "AUTOPILOT_VERSION": self._handle_message_autopilot_version,
             "BAD_DATA": nop,
@@ -802,7 +794,7 @@ class MAVLinkNetwork:
             "PARAM_VALUE": nop,
             "POSITION_TARGET_GLOBAL_INT": nop,
             "POWER_STATUS": nop,
-            "RADIO_STATUS": radio_status_handler,
+            "RADIO_STATUS": self._handle_message_radio_status,
             "SCALED_IMU": self._handle_message_scaled_imu,  # common handler for all IMUs
             "SCALED_IMU2": self._handle_message_scaled_imu,  # common handler for all IMUs
             "SCALED_IMU3": self._handle_message_scaled_imu,  # common handler for all IMUs

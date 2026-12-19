@@ -31,6 +31,7 @@ from .channel import use_mavlink_message_channel_factory
 from .driver import MAVLinkDriver, MAVLinkUAV
 from .errors import InvalidSigningKeyError
 from .file_upload import DEFAULT_MAX_FILE_UPLOAD_SIZE
+from .ftp import DEFAULT_MAVFTP_MAX_IN_FLIGHT
 from .led_lights import LEDLightConfigurationSignalDispatcher
 from .network import MAVLinkNetwork
 from .packets import create_rc_override_packet
@@ -174,6 +175,15 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
             )
             max_file_upload_size = DEFAULT_MAX_FILE_UPLOAD_SIZE
 
+        try:
+            mavftp_max_in_flight = optional_int(
+                configuration.get("mavftp_max_in_flight")
+            )
+        except (TypeError, ValueError, OverflowError):
+            mavftp_max_in_flight = None
+        if mavftp_max_in_flight is None or not 1 <= mavftp_max_in_flight <= 256:
+            mavftp_max_in_flight = DEFAULT_MAVFTP_MAX_IN_FLIGHT
+
         driver.assume_data_streams_configured = assume_data_streams_configured
         driver.autopilot_factory = autopilot_factory
         driver.broadcast_packet = self._broadcast_packet
@@ -181,6 +191,7 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
         driver.log = self.log
         driver.mandatory_custom_mode = optional_int(configuration.get("custom_mode"))
         driver.max_file_upload_size = max_file_upload_size
+        driver.mavftp_max_in_flight = mavftp_max_in_flight
         driver.run_in_background = self.run_in_background
         driver.send_packet = self._send_packet
         driver.use_bulk_parameter_uploads = use_bulk_parameter_uploads
@@ -418,6 +429,10 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
         # Apply the defaults to the individual network configurations where a specific
         # item is missing
         for spec in network_specs.values():
+            # The web form submits an empty string for an unset override.
+            # Treat it like a missing value so drones still receive unique IDs.
+            if not spec.get("id_format"):
+                spec["id_format"] = default_id_format
             for key, value in network_spec_defaults.items():
                 if key not in spec and value is not MISSING:
                     # Clone value if it is mutable as we don't want to have

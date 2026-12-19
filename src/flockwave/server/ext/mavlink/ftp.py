@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Awaitable, Iterable, Iterator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Iterator
 from contextlib import aclosing, asynccontextmanager
+from copy import copy
 from dataclasses import dataclass
 from enum import Enum, IntEnum
 from errno import EEXIST, ENOSPC
@@ -27,6 +28,8 @@ from trio import (
     TooSlowError,
     as_safe_channel,
     move_on_after,
+    open_memory_channel,
+    open_nursery,
     wrap_file,
 )
 
@@ -46,6 +49,9 @@ FTPPath = str | bytes
 
 _MAVFTP_CHUNK_SIZE = 239
 """Maximum number of bytes allowed in a single read/write operation."""
+
+DEFAULT_MAVFTP_MAX_IN_FLIGHT = 20
+"""Default maximum number of unacknowledged upload packets per UAV."""
 
 _MAVFTP_CLEANUP_TIMEOUT = 3
 """Number of seconds to wait for the UAV to acknowledge a message that closes
@@ -478,10 +484,21 @@ class MAVFTP:
     def for_uav(cls, uav: MAVLinkUAV):
         """Constructs a MAVFTP connection object to the given UAV."""
         sender: UAVBoundPacketSenderFn = partial(uav.driver.send_packet, target=uav)  # ty:ignore[invalid-assignment]
-        return cls(sender)
+        return cls(sender, upload_window_size=lambda: uav.mavftp_upload_window_size)
 
-    def __init__(self, sender: UAVBoundPacketSenderFn):
-        """Constructor."""
+    def __init__(
+        self,
+        sender: UAVBoundPacketSenderFn,
+        *,
+        upload_window_size: Callable[[], int] | None = None,
+    ):
+        """Creates a connection with an optional dynamic upload window.
+
+        Args:
+            sender: Sends a packet and waits for its matching reply.
+            upload_window_size: Returns the current limit on unacknowledged
+                writes. Defaults to one packet at a time.
+        """
         self._closed = False
         self._closing = False
 
@@ -494,6 +511,7 @@ class MAVFTP:
         self._path = PurePosixPath("/")
         self._seq = islice(cycle(range(65536)), randint(0, 65535), None)
         self._sender = sender
+        self._upload_window_size = upload_window_size or (lambda: 1)
 
     async def aclose(self) -> None:
         """Closes the MAVFTP connection and instructs the flight controller to
@@ -734,23 +752,54 @@ class MAVFTP:
 
         expected_crc = 0
         offset = 0
+        acknowledged = 0
 
         yield Progress(percentage=0)
         previous_progress = 0
 
         async with self._open_session(reply.session_id) as session:
-            while True:
-                data = fp.read(_MAVFTP_CHUNK_SIZE)
-                if data:
-                    offset += await session.write(data=data, offset=offset)
-                    expected_crc = crc32(data, expected_crc)
-                    progress = offset * 100 // total_length
-                    if progress > previous_progress:
-                        yield Progress(percentage=progress)
-                        previous_progress = progress
+            completed_tx, completed_rx = open_memory_channel[int | Exception](0)
+            error: Exception | None = None
+            with completed_tx, completed_rx:
+                async with open_nursery() as nursery:
 
-                else:
-                    break
+                    async def write_chunk(chunk: bytes, chunk_offset: int) -> None:
+                        result: int | Exception
+                        try:
+                            result = await session.write(chunk, offset=chunk_offset)
+                        except Exception as ex:
+                            result = ex
+                        await completed_tx.send(result)
+
+                    in_flight = 0
+                    while offset < total_length or in_flight:
+                        # Recheck the window before each new write. If it shrinks,
+                        # drain outstanding writes before sending any more.
+                        while offset < total_length and in_flight < max(
+                            1, self._upload_window_size()
+                        ):
+                            chunk = fp.read(_MAVFTP_CHUNK_SIZE)
+                            nursery.start_soon(write_chunk, chunk, offset)
+                            offset += len(chunk)
+                            expected_crc = crc32(chunk, expected_crc)
+                            in_flight += 1
+
+                        result = await completed_rx.receive()
+                        if isinstance(result, Exception):
+                            error = result
+                            nursery.cancel_scope.cancel()
+                            break
+
+                        in_flight -= 1
+                        acknowledged += result
+                        progress = acknowledged * 100 // total_length
+                        if progress > previous_progress:
+                            yield Progress(percentage=progress)
+                            previous_progress = progress
+
+            # Raise outside the nursery to preserve the existing exception API.
+            if error is not None:
+                raise error
 
         if not skip_crc_check:
             observed_crc = await self.crc32(remote_path)
@@ -845,6 +894,9 @@ class MAVFTP:
         encoded_message = message.encode(next(self._seq)).ljust(251, b"\x00")
         expected_seq_no = next(self._seq)
         sender = self._sender
+        # Retry policies hold mutable per-operation state. Give concurrent
+        # requests independent state, seeded from the latest completed request.
+        retry_policy = copy(self._retry_policy)
 
         async def do_send():
             reply = await sender(
@@ -858,12 +910,13 @@ class MAVFTP:
 
         while True:
             try:
-                reply = await run_with_retries(do_send, policy=self._retry_policy)
+                reply = await run_with_retries(do_send, policy=retry_policy)
             except TimeoutError:
                 raise TooSlowError(
                     "No response received for MAVFTP packet in time"
                 ) from None
 
+            self._retry_policy = retry_policy
             reply = MAVFTPMessage.decode(reply.payload)
             if reply.is_ack:
                 return reply

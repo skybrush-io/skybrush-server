@@ -96,7 +96,12 @@ from .file_upload import (
     decode_file_upload_data,
     validate_remote_file_path,
 )
-from .ftp import MAVFTP, MAVFTPErrorCode, OperationNotAcknowledgedError
+from .ftp import (
+    DEFAULT_MAVFTP_MAX_IN_FLIGHT,
+    MAVFTP,
+    MAVFTPErrorCode,
+    OperationNotAcknowledgedError,
+)
 from .log_download import MAVLinkLogDownloader
 from .packets import (
     DroneShowExecutionStage,
@@ -107,6 +112,7 @@ from .packets import (
 )
 from .rssi import RSSIMode, rtcm_counter_to_rssi
 from .types import MAVLinkMessage, PacketBroadcasterFn, PacketSenderFn, spec
+from .upload_window import MAVFTPUploadWindow
 from .utils import (
     can_communicate_infer_from_heartbeat,
     log_id_for_uav,
@@ -195,6 +201,9 @@ class MAVLinkDriver(UAVDriver["MAVLinkUAV"]):
     """Maximum size of a file that can be uploaded to a UAV with the
     ``__file_upload`` command, in bytes.
     """
+
+    mavftp_max_in_flight: int = DEFAULT_MAVFTP_MAX_IN_FLIGHT
+    """Maximum number of unacknowledged MAVFTP upload packets per UAV."""
 
     run_in_background: Callable[[Callable[[], Awaitable[None]]], None]
     """A function that should be called by the driver whenever it wants to
@@ -1328,6 +1337,7 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         self._connected_event = Event()
         self._gps_fix = GPSFix()
         self._last_messages = defaultdict(MAVLinkMessageRecord)
+        self._mavftp_upload_window: MAVFTPUploadWindow | None = None
         self._preflight_status = PreflightCheckInfo()
         self._position = GPSCoordinate()
         self._rssi_mode = RSSIMode.NONE
@@ -1524,6 +1534,20 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         """
         record = self._last_messages.get(int(type))
         return record.message if record else None
+
+    @property
+    def mavftp_upload_window_size(self) -> int:
+        """Adaptive upload window from recent radio transmit-buffer reports."""
+        if self._mavftp_upload_window is None:
+            self._mavftp_upload_window = MAVFTPUploadWindow(
+                self.driver.mavftp_max_in_flight
+            )
+        record = self._last_messages.get(MAVMessageType.RADIO_STATUS)
+        if record is None:
+            return 1
+        return self._mavftp_upload_window.update(
+            record.message.txbuf, record.timestamp, monotonic()
+        )
 
     async def get_parameter(self, name: str, fetch: bool = False) -> float:
         """Returns the value of a parameter from the UAV.
@@ -2155,6 +2179,7 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         self.compass_calibration.handle_message_mag_cal_report(message)
 
     def handle_message_radio_status(self, message: MAVLinkMessage):
+        self._store_message(message)
         if self._rssi_mode is not RSSIMode.RADIO_STATUS:
             return
 

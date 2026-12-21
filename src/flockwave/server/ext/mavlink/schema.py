@@ -326,7 +326,7 @@ schema = {
         "mavftp_max_in_flight": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 256,
+            "maximum": 64,
             "title": "Maximum MAVFTP upload packets in flight",
             "description": (
                 "Maximum number of unacknowledged upload packets per drone. "

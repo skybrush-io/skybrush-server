@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- MAVFTP uploads can now keep multiple packets in flight when a recent, nonzero
+  `RADIO_STATUS.txbuf` report is available. The window adapts gradually to smoothed
+  free buffer space up to the MAVLink extension's `max_pending_file_upload_operations`
+  setting. The default value is still 1 in-flight MAVFTP packet per drone for sake of
+  backward compatibility. You can raise this value to around 20 to try the new method,
+  which should make large file uploads like firmware updates faster if there is some
+  remaining bandwidth on the UART from your wifi module to the flight controller.
+
 - Added `flockwave.server.utils.asyncio_bridge`, which runs an `asyncio` event
   loop in a worker thread and lets Trio tasks run coroutines on it.
   Extensions can use it to work with libraries that support `asyncio` only.

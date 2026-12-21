@@ -1,6 +1,6 @@
 """Generic utility functions that do not fit elsewhere."""
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import AsyncIterable, Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
@@ -18,6 +18,7 @@ __all__ = (
     "constant",
     "datetime_to_unix_timestamp",
     "divide_by",
+    "drain",
     "identity",
     "is_timezone_aware",
     "itersubclasses",
@@ -165,6 +166,12 @@ def divide_by(value: float) -> Callable[[float], float]:
     return cast(Callable[[float], float], partial(mul, 1.0 / value))
 
 
+async def drain(items: AsyncIterable[object]) -> None:
+    """Consumes an async iterable and discards its items."""
+    async for _ in items:
+        pass
+
+
 def identity(obj: Any) -> Any:
     """Identity function that returns its input argument."""
     return obj
@@ -230,7 +237,7 @@ def multiply_by(term: float) -> Callable[[float], float]:
     return cast(Callable[[float], float], partial(mul, term))
 
 
-def nop(*args, **kwds):
+def nop(*args, **kwds) -> None:
     """Dummy function that can be called with any number of arguments and
     does not return anything.
     """

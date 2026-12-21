@@ -93,6 +93,7 @@ from .enums import (
 )
 from .file_upload import (
     DEFAULT_MAX_FILE_UPLOAD_SIZE,
+    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
     decode_file_upload_data,
     validate_remote_file_path,
 )
@@ -107,6 +108,7 @@ from .packets import (
 )
 from .rssi import RSSIMode, rtcm_counter_to_rssi
 from .types import MAVLinkMessage, PacketBroadcasterFn, PacketSenderFn, spec
+from .upload_window import TxBufferReport
 from .utils import (
     can_communicate_infer_from_heartbeat,
     log_id_for_uav,
@@ -194,6 +196,11 @@ class MAVLinkDriver(UAVDriver["MAVLinkUAV"]):
     max_file_upload_size: int = DEFAULT_MAX_FILE_UPLOAD_SIZE
     """Maximum size of a file that can be uploaded to a UAV with the
     ``__file_upload`` command, in bytes.
+    """
+
+    max_pending_file_upload_operations: int = DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS
+    """Maximum number of pending (unacknowledged) MAVFTP upload packets allowed per
+    UAV.
     """
 
     run_in_background: Callable[[Callable[[], Awaitable[None]]], None]
@@ -1525,6 +1532,17 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         record = self._last_messages.get(int(type))
         return record.message if record else None
 
+    def get_last_tx_buffer_report(self) -> TxBufferReport | None:
+        """Returns the free tx buffer space from the last `RADIO_STATUS` message of
+        the UAV, or `None` if we have not received such a message yet.
+        """
+        record = self._last_messages.get(MAVMessageType.RADIO_STATUS)
+        if record is None:
+            return None
+        return TxBufferReport(
+            free_percentage=record.message.txbuf, received_at=record.timestamp
+        )
+
     async def get_parameter(self, name: str, fetch: bool = False) -> float:
         """Returns the value of a parameter from the UAV.
 
@@ -2155,6 +2173,7 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         self.compass_calibration.handle_message_mag_cal_report(message)
 
     def handle_message_radio_status(self, message: MAVLinkMessage):
+        self._store_message(message)
         if self._rssi_mode is not RSSIMode.RADIO_STATUS:
             return
 

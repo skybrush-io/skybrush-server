@@ -8,6 +8,7 @@ from typing import Any
 from flockwave.server.errors import CommandInvocationError
 
 __all__ = (
+    "DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS",
     "DEFAULT_MAX_FILE_UPLOAD_SIZE",
     "decode_file_upload_data",
     "validate_remote_file_path",
@@ -16,6 +17,9 @@ __all__ = (
 
 DEFAULT_MAX_FILE_UPLOAD_SIZE = 256 * 1024
 """Default maximum size of a file that can be uploaded to a UAV, in bytes."""
+
+DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS = 1
+"""Default number of pending MAVFTP file upload operations during an upload."""
 
 
 def decode_file_upload_data(

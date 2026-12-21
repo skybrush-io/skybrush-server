@@ -8,7 +8,10 @@ from .autopilots import (
     ArduRover,
 )
 from .enums import MAVSeverity
-from .file_upload import DEFAULT_MAX_FILE_UPLOAD_SIZE
+from .file_upload import (
+    DEFAULT_MAX_FILE_UPLOAD_SIZE,
+    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
+)
 from .rssi import RSSIMode
 
 __all__ = ("schema",)
@@ -319,6 +322,20 @@ schema = {
             ),
             "default": DEFAULT_MAX_FILE_UPLOAD_SIZE,
             "propertyOrder": 15000,
+        },
+        "max_pending_file_upload_operations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "title": "Maximum MAVFTP upload packets in flight",
+            "description": (
+                "Maximum number of unacknowledged upload packets per drone. "
+                "The window adapts gradually to smoothed RADIO_STATUS.txbuf (free "
+                "transmit-buffer percentage) values if these packets are provided "
+                "by the primary communication channel of the drone."
+            ),
+            "default": DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
+            "propertyOrder": 16000,
         },
         # packet_loss is an advanced setting and is not included here
     }

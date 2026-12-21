@@ -457,6 +457,9 @@ class MAVFTPSession:
 
 
 def create_mavftp_upload_window_for_uav(uav: MAVLinkUAV) -> UploadWindow:
+    """Creates a MAVFTP upload window for the given UAV at the start of a MAVFTP
+    session, taking into account the driver settings.
+    """
     max_ops = uav.driver.max_pending_file_upload_operations
     if max_ops > 1:
         return AdaptiveUploadWindow(

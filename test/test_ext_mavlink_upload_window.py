@@ -47,6 +47,45 @@ def test_invalid_reports_reset_controller(txbuf: int):
     assert window.update(100, reported_at=21, now=21) == 5
 
 
+@mark.parametrize("txbuf", [1, 5, 10])
+def test_critical_first_report_does_not_start_controller(txbuf: int):
+    """Feeds a critically full buffer report to a fresh window, followed by reports
+    with plenty of free space.
+
+    Tests that a critical report cannot start the controller: the window stays at
+    a single packet while the buffer is critical, and the first report with more
+    free space starts the controller at the baseline as usual.
+    """
+    window = AdaptiveUploadWindow(20)
+    assert window.update(txbuf, reported_at=0, now=0) == 1
+    assert window.low_watermark is None
+
+    # Repeated critical reports keep the controller stopped
+    assert window.update(txbuf, reported_at=1, now=1) == 1
+    assert window.low_watermark is None
+
+    # The first report with free space starts at the baseline
+    assert window.update(100, reported_at=2, now=2) == 5
+    assert window.update(100, reported_at=3, now=3) == 5
+    assert window.update(100, reported_at=4, now=4) == 6
+
+
+def test_critical_report_after_status_gap_does_not_restart_controller():
+    """Grows the window with good reports, then sends a critical report after a
+    status gap.
+
+    Tests that a status gap followed by a critical report drops the window to a
+    single packet instead of restarting at the baseline.
+    """
+    window = AdaptiveUploadWindow(20)
+    for timestamp in range(20):
+        window.update(100, reported_at=timestamp, now=timestamp)
+    assert window.current_window > 5
+
+    assert window.update(5, reported_at=30, now=30) == 1
+    assert window.update(100, reported_at=31, now=31) == 5
+
+
 def test_status_gaps_restart_at_baseline():
     window = AdaptiveUploadWindow(20)
     for timestamp in range(20):

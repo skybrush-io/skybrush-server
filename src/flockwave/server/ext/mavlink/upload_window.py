@@ -48,7 +48,9 @@ that will trigger a decrease in the window size.
 TXBUF_CRITICAL_THRESHOLD = 10
 """Percentage at or below which the tx buffer is considered to be in a critically full
 state. The window will start decreasing its size if this condition persists for at
-least `TXBUF_CRITICAL_REPORTS_TO_DECREASE` consecutive reports.
+least `TXBUF_CRITICAL_REPORTS_TO_DECREASE` consecutive reports. A report at or below
+this threshold also cannot start the controller after a reset or a status gap; the
+window stays at a single packet until a report shows more free space.
 """
 
 TXBUF_LOW_WATER_DOWN_ALPHA = 0.5
@@ -310,6 +312,14 @@ class AdaptiveUploadWindow(UploadWindow):
                 fresh (not outside the timeout)
         """
         if not was_fresh:
+            if txbuf <= TXBUF_CRITICAL_THRESHOLD:
+                # The buffer is already critically full before the controller
+                # starts. Stay at a single packet and treat the report as if it
+                # was missing. The first report with more free space starts the
+                # controller at the baseline.
+                self._reset()
+                return
+
             # Resume at the known-good baseline after startup or a status gap.
             self._current_window = min(BASELINE_IN_FLIGHT_PACKETS, self.max_window_size)
 

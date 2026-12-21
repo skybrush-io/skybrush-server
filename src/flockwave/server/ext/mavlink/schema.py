@@ -323,7 +323,7 @@ schema = {
             "default": DEFAULT_MAX_FILE_UPLOAD_SIZE,
             "propertyOrder": 15000,
         },
-        "mavftp_max_in_flight": {
+        "max_pending_file_upload_operations": {
             "type": "integer",
             "minimum": 1,
             "maximum": 64,
@@ -331,9 +331,8 @@ schema = {
             "description": (
                 "Maximum number of unacknowledged upload packets per drone. "
                 "The window adapts gradually to smoothed RADIO_STATUS.txbuf (free "
-                "transmit-buffer percentage). Zero, missing, invalid or "
-                "older-than-five-second reports use one packet. Set to 1 "
-                "to disable pipelining."
+                "transmit-buffer percentage) values if these packets are provided "
+                "by the primary communication channel of the drone."
             ),
             "default": DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
             "propertyOrder": 16000,

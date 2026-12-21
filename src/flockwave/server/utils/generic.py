@@ -230,7 +230,7 @@ def multiply_by(term: float) -> Callable[[float], float]:
     return cast(Callable[[float], float], partial(mul, term))
 
 
-def nop(*args, **kwds):
+def nop(*args, **kwds) -> None:
     """Dummy function that can be called with any number of arguments and
     does not return anything.
     """

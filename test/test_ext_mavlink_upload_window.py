@@ -2,11 +2,11 @@
 
 from pytest import mark
 
-from flockwave.server.ext.mavlink.upload_window import MAVFTPUploadWindow
+from flockwave.server.ext.mavlink.upload_window import AdaptiveUploadWindow
 
 
 def test_growth_requires_new_reports_and_sustained_headroom():
-    window = MAVFTPUploadWindow(20)
+    window = AdaptiveUploadWindow(20)
     assert window.update(100, reported_at=0, now=0) == 5
     for _ in range(100):
         assert window.update(100, reported_at=0, now=0) == 5
@@ -21,7 +21,7 @@ def test_growth_requires_new_reports_and_sustained_headroom():
 
 
 def test_low_water_estimate_falls_quickly_and_recovers_slowly():
-    window = MAVFTPUploadWindow(20)
+    window = AdaptiveUploadWindow(20)
     for timestamp in range(100):
         window.update(100, reported_at=timestamp, now=timestamp)
     before_drop = window.low_watermark
@@ -39,7 +39,7 @@ def test_low_water_estimate_falls_quickly_and_recovers_slowly():
 
 @mark.parametrize("txbuf", [0, -1, 101, 255])
 def test_invalid_reports_reset_controller(txbuf: int):
-    window = MAVFTPUploadWindow(20)
+    window = AdaptiveUploadWindow(20)
     for timestamp in range(20):
         window.update(100, reported_at=timestamp, now=timestamp)
     assert window.update(txbuf, reported_at=20, now=20) == 1
@@ -48,7 +48,7 @@ def test_invalid_reports_reset_controller(txbuf: int):
 
 
 def test_status_gaps_restart_at_baseline():
-    window = MAVFTPUploadWindow(20)
+    window = AdaptiveUploadWindow(20)
     for timestamp in range(20):
         window.update(100, reported_at=timestamp, now=timestamp)
     assert window.update(100, reported_at=19, now=25) == 1
@@ -58,7 +58,7 @@ def test_status_gaps_restart_at_baseline():
 
 @mark.parametrize("maximum", [1, 3, 11, 20, 256])
 def test_configured_maximum_caps_baseline_and_growth(maximum: int):
-    window = MAVFTPUploadWindow(maximum)
+    window = AdaptiveUploadWindow(maximum)
     for timestamp in range(100):
         assert 1 <= window.update(100, reported_at=timestamp, now=timestamp) <= maximum
     assert window.current_window == min(maximum, 20)

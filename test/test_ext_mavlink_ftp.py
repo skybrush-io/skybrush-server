@@ -32,8 +32,10 @@ from flockwave.server.ext.mavlink.ftp import (
     OperationNotAcknowledgedError,
 )
 from flockwave.server.ext.mavlink.rssi import RSSIMode
+from flockwave.server.ext.mavlink.upload_window import FixedUploadWindow
 from flockwave.server.model.commands import Progress
 from flockwave.server.show.utils import crc32_mavftp as crc32
+from flockwave.server.utils import nop
 
 
 @dataclass
@@ -398,7 +400,7 @@ async def test_put_upload_window(
             assert pending == 0
 
     server.before_reply = delay_write_reply
-    ftp = MAVFTP(server, upload_window_size=lambda: window)  # ty:ignore[invalid-argument-type]
+    ftp = MAVFTP(server, upload_window_factory=lambda: FixedUploadWindow(window))  # ty:ignore[invalid-argument-type]
     async with ftp.put_gen(data, "/foo.bin") as events:
         percentages = [event.percentage or 0 async for event in events]
 
@@ -414,13 +416,13 @@ async def test_put_upload_window(
 async def test_put_adapts_upload_window(
     server: FakeMAVFTPServer, autojump_clock, initial_window: int, next_window: int
 ):
-    window = initial_window
+    window = FixedUploadWindow(initial_window)
     pending = set()
     peak = 0
     initial_replies = set()
 
     async def delay_write_reply(request: MAVFTPMessage) -> None:
-        nonlocal window, peak
+        nonlocal peak
         if request.opcode != MAVFTPOpCode.WRITE_FILE:
             return
         if request.offset >= initial_window * 239 and next_window == 1:
@@ -433,10 +435,10 @@ async def test_put_adapts_upload_window(
         pending.remove(request.offset)
         if request.offset < initial_window * 239:
             initial_replies.add(request.offset)
-        window = next_window
+        window.size = next_window
 
     server.before_reply = delay_write_reply
-    ftp = MAVFTP(server, upload_window_size=lambda: window)  # ty:ignore[invalid-argument-type]
+    ftp = MAVFTP(server, upload_window_factory=lambda: window)  # ty:ignore[invalid-argument-type]
     data = b"x" * (239 * 10)
     await ftp.put(data, "/foo.bin")
     assert peak == 3
@@ -471,7 +473,7 @@ async def test_put_retries_lost_requests_and_replies_with_reordered_acks(
     server.on_request = count_write
     server.drop_request = drop_first_write
     server.before_reply = delay_write_reply
-    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    ftp = MAVFTP(server, upload_window_factory=lambda: FixedUploadWindow(3))  # ty:ignore[invalid-argument-type]
     # Exercise sequence-number rollover while requests overlap.
     ftp._seq = islice(cycle(range(65536)), 65532, None)
     data = bytes(range(251)) * 10
@@ -505,7 +507,7 @@ async def test_put_pipeline_timeout_cancels_other_writes(
         request.opcode == MAVFTPOpCode.WRITE_FILE and request.offset == 0
     )
     server.before_reply = delay_write_reply
-    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    ftp = MAVFTP(server, upload_window_factory=lambda: FixedUploadWindow(3))  # ty:ignore[invalid-argument-type]
     ftp._retry_policy = FixedRetryPolicy(max_retries=1, timeout=0.01)
     started_at = current_time()
     with raises(TooSlowError):
@@ -528,7 +530,7 @@ async def test_put_pipeline_nak_preserves_exception_and_closes_session(
         return original_handle(request)
 
     server._handle = reject_write
-    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    ftp = MAVFTP(server, upload_window_factory=lambda: FixedUploadWindow(3))  # ty:ignore[invalid-argument-type]
     with raises(OperationNotAcknowledgedError) as ex:
         await ftp.put(b"x" * 5000, "/foo.bin")
     assert ex.value.code == MAVFTPErrorCode.FILE_PROTECTED
@@ -538,7 +540,7 @@ async def test_put_pipeline_nak_preserves_exception_and_closes_session(
 async def test_put_pipeline_closes_session_when_progress_consumer_stops(
     server: FakeMAVFTPServer, autojump_clock
 ):
-    ftp = MAVFTP(server, upload_window_size=lambda: 3)  # ty:ignore[invalid-argument-type]
+    ftp = MAVFTP(server, upload_window_factory=lambda: FixedUploadWindow(3))  # ty:ignore[invalid-argument-type]
     async with ftp.put_gen(b"x" * 5000, "/foo.bin") as events:
         async for event in events:
             if event.percentage:
@@ -554,6 +556,7 @@ async def test_put_pipeline_closes_session_when_progress_consumer_stops(
 def test_uav_mavftp_upload_window(txbuf: int, expected: int, rssi_mode: RSSIMode):
     driver = MAVLinkDriver()
     driver.max_pending_file_upload_operations = 20
+    driver.send_packet = Mock()
 
     uav = MAVLinkUAV("42", driver)
     uav._rssi_mode = rssi_mode
@@ -561,21 +564,28 @@ def test_uav_mavftp_upload_window(txbuf: int, expected: int, rssi_mode: RSSIMode
         txbuf=txbuf, rssi=200, get_msgId=lambda: MAVMessageType.RADIO_STATUS
     )
     uav.handle_message_radio_status(message)
-    assert uav.mavftp_upload_window_size == expected
+    report = uav.get_last_tx_buffer_report()
+    assert report is not None
+    assert report.free_percentage == txbuf
+    window = MAVFTP.for_uav(uav)._upload_window_factory()
+    assert window.poll() == expected
 
 
 def test_uav_mavftp_upload_window_missing_and_stale_reports():
     driver = MAVLinkDriver()
     driver.max_pending_file_upload_operations = 20
+    driver.send_packet = Mock()
 
     uav = MAVLinkUAV("42", driver)
-    assert uav.mavftp_upload_window_size == 1
+    assert uav.get_last_tx_buffer_report() is None
+    assert MAVFTP.for_uav(uav)._upload_window_factory().poll() == 1
     uav.handle_message_radio_status(
         SimpleNamespace(txbuf=100, get_msgId=lambda: MAVMessageType.RADIO_STATUS)
     )
-    assert uav.mavftp_upload_window_size == 5
+    window = MAVFTP.for_uav(uav)._upload_window_factory()
+    assert window.poll() == 5
     uav._last_messages[MAVMessageType.RADIO_STATUS].timestamp -= 6
-    assert uav.mavftp_upload_window_size == 1
+    assert window.poll() == 1
 
 
 @mark.parametrize(("maximum", "expected"), [(1, 1), (5, 5), (21, 5)])
@@ -590,7 +600,7 @@ async def test_uav_mavftp_upload_uses_configured_window(
         SimpleNamespace(txbuf=50, get_msgId=lambda: MAVMessageType.RADIO_STATUS)
     )
     ftp = MAVFTP.for_uav(uav)
-    assert ftp._upload_window_size() == expected
+    assert ftp._upload_window_factory().poll() == expected
     await ftp.put(b"test", "/foo.bin")
 
 
@@ -650,7 +660,9 @@ async def test_put_cancelled_mid_transfer_releases_file_handle(
         server.on_request = cancel_on_first_write
 
         # Same setup as in MAVLinkDriver.upload_show()
-        async with aclosing(MAVFTP(server, upload_window_size=lambda: window)) as ftp:  # ty:ignore[invalid-argument-type]
+        async with aclosing(
+            MAVFTP(server, upload_window_factory=lambda: FixedUploadWindow(window))  # ty:ignore[invalid-argument-type]
+        ) as ftp:
             await ftp.put(data, "/foo.txt")
 
     assert scope.cancelled_caught
@@ -733,7 +745,9 @@ async def test_put_cancelled_on_dead_link_finishes_quickly(
 
         server.on_request = cancel_on_first_write
 
-        async with aclosing(MAVFTP(server, upload_window_size=lambda: window)) as ftp:  # ty:ignore[invalid-argument-type]
+        async with aclosing(
+            MAVFTP(server, upload_window_factory=lambda: FixedUploadWindow(window))  # ty:ignore[invalid-argument-type]
+        ) as ftp:
             await ftp.put(data, "/foo.txt")
 
     assert scope.cancelled_caught
@@ -745,8 +759,10 @@ async def test_put_cancelled_on_dead_link_finishes_quickly(
 
 async def test_uav_upload_file(server: FakeMAVFTPServer):
     uav = SimpleNamespace(
-        driver=SimpleNamespace(send_packet=server),
-        mavftp_upload_window_size=1,
+        driver=SimpleNamespace(
+            max_pending_file_upload_operations=1, send_packet=server
+        ),
+        get_last_tx_buffer_report=nop,
     )
     data = b"-- test script\n" * 100
 
@@ -783,9 +799,10 @@ def driver_and_uav(server: FakeMAVFTPServer):
     driver = SimpleNamespace(
         log=Mock(),
         max_file_upload_size=DEFAULT_MAX_FILE_UPLOAD_SIZE,
+        max_pending_file_upload_operations=1,
         send_packet=server,
     )
-    uav = SimpleNamespace(id="42", driver=driver, mavftp_upload_window_size=1)
+    uav = SimpleNamespace(id="42", driver=driver, get_last_tx_buffer_report=nop)
     uav.upload_file = lambda *args: MAVLinkUAV.upload_file(uav, *args)  # ty:ignore[invalid-argument-type]
     return driver, uav
 

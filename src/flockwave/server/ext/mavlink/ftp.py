@@ -37,6 +37,7 @@ from flockwave.server.model.commands import Progress
 from flockwave.server.show.utils import crc32_mavftp as crc32
 
 from .types import MAVLinkMessage, UAVBoundPacketSenderFn, spec
+from .upload_window import AdaptiveUploadWindow, FixedUploadWindow, UploadWindow
 
 if TYPE_CHECKING:
     from .driver import MAVLinkUAV
@@ -455,6 +456,16 @@ class MAVFTPSession:
         return len(data)
 
 
+def create_mavftp_upload_window_for_uav(uav: MAVLinkUAV) -> UploadWindow:
+    max_ops = uav.driver.max_pending_file_upload_operations
+    if max_ops > 1:
+        return AdaptiveUploadWindow(
+            max_ops, report_source=uav.get_last_tx_buffer_report
+        )
+    else:
+        return FixedUploadWindow()
+
+
 class MAVFTP:
     """A single MAVFTP connection to a flight controller over a MAVLink connection."""
 
@@ -477,24 +488,34 @@ class MAVFTP:
     _seq: Iterator[int]
     """An iterator yielding sequence numbers for the connection."""
 
+    _upload_window_factory: Callable[[], UploadWindow]
+    """Function that creates the window of a single upload that keeps track of the
+    allowed number of in-flight MAVFTP requests.
+    """
+
     @classmethod
     def for_uav(cls, uav: MAVLinkUAV):
         """Constructs a MAVFTP connection object to the given UAV."""
         sender: UAVBoundPacketSenderFn = partial(uav.driver.send_packet, target=uav)  # ty:ignore[invalid-assignment]
-        return cls(sender, upload_window_size=lambda: uav.mavftp_upload_window_size)
+        return cls(
+            sender,
+            upload_window_factory=partial(create_mavftp_upload_window_for_uav, uav),
+        )
 
     def __init__(
         self,
         sender: UAVBoundPacketSenderFn,
         *,
-        upload_window_size: Callable[[], int] | None = None,
+        upload_window_factory: Callable[[], UploadWindow] = FixedUploadWindow,
     ):
         """Creates a connection with an optional dynamic upload window.
 
         Args:
             sender: Sends a packet and waits for its matching reply.
-            upload_window_size: Returns the current limit on unacknowledged
-                writes. Defaults to one packet at a time.
+            upload_window_factory: Creates the window that limits the number of
+                unacknowledged writes. Each upload calls it once and owns the
+                returned window until the upload ends. Defaults to an upload window
+                that allows one MAVFTP packet in flight at a time.
         """
         self._closed = False
         self._closing = False
@@ -508,7 +529,7 @@ class MAVFTP:
         self._path = PurePosixPath("/")
         self._seq = islice(cycle(range(65536)), randint(0, 65535), None)
         self._sender = sender
-        self._upload_window_size = upload_window_size or (lambda: 1)
+        self._upload_window_factory = upload_window_factory
 
     async def aclose(self) -> None:
         """Closes the MAVFTP connection and instructs the flight controller to
@@ -757,6 +778,7 @@ class MAVFTP:
         async with self._open_session(reply.session_id) as session:
             completed_tx, completed_rx = open_memory_channel[int | Exception](0)
             error: Exception | None = None
+            upload_window = self._upload_window_factory()
             with completed_tx, completed_rx:
                 async with open_nursery() as nursery:
 
@@ -773,7 +795,7 @@ class MAVFTP:
                         # Recheck the window before each new write. If it shrinks,
                         # drain outstanding writes before sending any more.
                         while offset < total_length and in_flight < max(
-                            1, self._upload_window_size()
+                            1, upload_window.poll()
                         ):
                             chunk = fp.read(_MAVFTP_CHUNK_SIZE)
                             nursery.start_soon(write_chunk, chunk, offset)

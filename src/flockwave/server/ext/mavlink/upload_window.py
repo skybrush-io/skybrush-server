@@ -1,8 +1,17 @@
 """Adaptive MAVFTP upload window based on radio transmit-buffer headroom."""
 
+from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
 from time import monotonic
+from typing import NamedTuple
 
-__all__ = ("MAVFTPUploadWindow",)
+__all__ = (
+    "AdaptiveUploadWindow",
+    "FixedUploadWindow",
+    "TxBufferReport",
+    "UploadWindow",
+)
 
 BASELINE_IN_FLIGHT_PACKETS = 5
 """Baseline number of unacknowledged MAVFTP packets that we would like to keep in flight
@@ -76,8 +85,47 @@ TXBUF_LOW_WATER_REPORTS_TO_DECREASE = 4
 MIN_SUSTAINED_WINDOW = 6
 
 
-class MAVFTPUploadWindow:
-    """Smooth buffer reports and adjust the upload window once per report.
+class TxBufferReport(NamedTuple):
+    """Free space in the transmit buffer of the radio link, as reported in a
+    MAVLink `RADIO_STATUS` message.
+    """
+
+    free_percentage: int
+    """Percentage of the tx buffer that was free."""
+
+    received_at: float
+    """Monotonic timestamp when the report was received."""
+
+
+class UploadWindow(ABC):
+    """Interface of objects that limit the number of unacknowledged writes during a
+    single MAVFTP upload.
+
+    Each upload creates its own window object and discards it when the upload ends.
+    """
+
+    @abstractmethod
+    def poll(self) -> int:
+        """Updates the window from the latest observations and returns the number of
+        writes that may be in flight before the next write is sent.
+        """
+        ...
+
+
+@dataclass
+class FixedUploadWindow(UploadWindow):
+    """Upload window with a fixed size."""
+
+    size: int = 1
+    """Number of writes that may be in flight at the same time."""
+
+    def poll(self) -> int:
+        return self.size
+
+
+class AdaptiveUploadWindow(UploadWindow):
+    """Adaptive upload window that smooths tx buffer reports and adjust the upload
+    window once per report.
 
     Falling headroom is tracked quickly; recovery requires sustained headroom.
     Repeated reads of the same report never advance the controller.
@@ -86,6 +134,11 @@ class MAVFTPUploadWindow:
     max_window_size: int
     """Maximum number of unacknowledged MAVFTP packets that we allow to be sent from
     the GCS.
+    """
+
+    _report_source: Callable[[], TxBufferReport | None] | None
+    """Function that returns the latest tx buffer report, or `None` if there is no
+    report. Used by `poll()`.
     """
 
     _current_window: int
@@ -126,9 +179,31 @@ class MAVFTPUploadWindow:
     `REPORTS_PER_WINDOW_STEP`, we modify the window size towards the new target size.
     """
 
-    def __init__(self, max_window_size: int = 1):
+    def __init__(
+        self,
+        max_window_size: int = 1,
+        *,
+        report_source: Callable[[], TxBufferReport | None] | None = None,
+    ):
+        """Constructor.
+
+        Args:
+            max_window_size: maximum number of unacknowledged MAVFTP packets
+            report_source: function that returns the latest tx buffer report, or
+                `None` if there is no report. Required by `poll()`.
+        """
         self.max_window_size = max_window_size
+        self._report_source = report_source
         self._reset()
+
+    def _reset(self) -> None:
+        """Resets the MAVFTP upload window to its base state."""
+        self._current_window = 1
+        self._last_report_received_at = None
+        self._low_watermark = None
+        self._num_critical_txbuf_reports = 0
+        self._num_low_water_reports = 0
+        self._num_window_adjustment_reports = 0
 
     @property
     def current_window(self) -> int:
@@ -144,25 +219,35 @@ class MAVFTPUploadWindow:
         """
         return self._low_watermark
 
-    def _reset(self) -> None:
-        """Resets the MAVFTP upload window to its base state."""
-        self._current_window = 1
-        self._last_report_received_at = None
-        self._low_watermark = None
-        self._num_critical_txbuf_reports = 0
-        self._num_low_water_reports = 0
-        self._num_window_adjustment_reports = 0
+    def poll(self) -> int:
+        """Processes the latest report from the report source and returns the size
+        of the window.
+
+        This is the primary entry point for the upload window object. You can use
+        `update()` instead if you want to feed reports directory into the upload window.
+
+        Returns:
+            the size of the upload window; 1 if there is no report source or no report.
+        """
+        report = self._report_source() if self._report_source else None
+        return (
+            self.update(report.free_percentage, reported_at=report.received_at)
+            if report is not None
+            else 1
+        )
 
     def update(
-        self, txbuf: int, *, reported_at: float, now: float | None = None
+        self, free_percentage: int, *, reported_at: float, now: float | None = None
     ) -> int:
         """Returns the window after observing a timestamped buffer report.
 
-        Zero can mean an unimplemented field, so it selects the safe fallback.
+        A free percentage of zero can mean an unimplemented field in the `RADIO_STATUS`
+        message, so it selects the safe fallback.
+
         Invalid or stale reports reset all smoothing and adjustment counters.
 
         Args:
-            txbuf: percentage of the free transmitter buffer space
+            free_percentage: percentage of the free transmitter buffer space
             reported_at: monotonic timestamp corresponding to the time when the buffer
                 report was received
             now: the current monotonic timestamp; `None` queries it automatically
@@ -173,7 +258,7 @@ class MAVFTPUploadWindow:
         if now is None:
             now = monotonic()
 
-        if not 0 < txbuf <= 100 or now - reported_at > TXBUF_REPORT_TIMEOUT:
+        if not 0 < free_percentage <= 100 or now - reported_at > TXBUF_REPORT_TIMEOUT:
             self._reset()
             return 1
 
@@ -183,7 +268,7 @@ class MAVFTPUploadWindow:
                 and reported_at - self._last_report_received_at <= TXBUF_REPORT_TIMEOUT
             )
             self._last_report_received_at = reported_at
-            self._record(txbuf, was_fresh=was_fresh)
+            self._record(free_percentage, was_fresh=was_fresh)
 
         return min(self._current_window, self.max_window_size)
 

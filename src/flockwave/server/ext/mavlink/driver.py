@@ -97,11 +97,7 @@ from .file_upload import (
     decode_file_upload_data,
     validate_remote_file_path,
 )
-from .ftp import (
-    MAVFTP,
-    MAVFTPErrorCode,
-    OperationNotAcknowledgedError,
-)
+from .ftp import MAVFTP, MAVFTPErrorCode, OperationNotAcknowledgedError
 from .log_download import MAVLinkLogDownloader
 from .packets import (
     DroneShowExecutionStage,
@@ -112,7 +108,7 @@ from .packets import (
 )
 from .rssi import RSSIMode, rtcm_counter_to_rssi
 from .types import MAVLinkMessage, PacketBroadcasterFn, PacketSenderFn, spec
-from .upload_window import MAVFTPUploadWindow
+from .upload_window import TxBufferReport
 from .utils import (
     can_communicate_infer_from_heartbeat,
     log_id_for_uav,
@@ -1339,7 +1335,6 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         self._connected_event = Event()
         self._gps_fix = GPSFix()
         self._last_messages = defaultdict(MAVLinkMessageRecord)
-        self._mavftp_upload_window: MAVFTPUploadWindow | None = None
         self._preflight_status = PreflightCheckInfo()
         self._position = GPSCoordinate()
         self._rssi_mode = RSSIMode.NONE
@@ -1537,18 +1532,15 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         record = self._last_messages.get(int(type))
         return record.message if record else None
 
-    @property
-    def mavftp_upload_window_size(self) -> int:
-        """Adaptive upload window from recent radio transmit-buffer reports."""
-        if self._mavftp_upload_window is None:
-            self._mavftp_upload_window = MAVFTPUploadWindow(
-                self.driver.max_pending_file_upload_operations
-            )
+    def get_last_tx_buffer_report(self) -> TxBufferReport | None:
+        """Returns the free tx buffer space from the last `RADIO_STATUS` message of
+        the UAV, or `None` if we have not received such a message yet.
+        """
         record = self._last_messages.get(MAVMessageType.RADIO_STATUS)
         if record is None:
-            return 1
-        return self._mavftp_upload_window.update(
-            record.message.txbuf, reported_at=record.timestamp
+            return None
+        return TxBufferReport(
+            free_percentage=record.message.txbuf, received_at=record.timestamp
         )
 
     async def get_parameter(self, name: str, fetch: bool = False) -> float:

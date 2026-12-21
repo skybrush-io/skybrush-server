@@ -179,14 +179,22 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
 
         try:
             max_pending_file_upload_operations = optional_int(
-                configuration.get("mavftp_max_in_flight")
+                configuration.get("max_pending_file_upload_operations")
             )
+            if max_pending_file_upload_operations is None:
+                max_pending_file_upload_operations = (
+                    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS
+                )
         except (TypeError, ValueError, OverflowError):
             max_pending_file_upload_operations = None
         if (
             max_pending_file_upload_operations is None
             or not 1 <= max_pending_file_upload_operations <= 64
         ):
+            self.log.warning(
+                "Invalid maximum number of pending file upload operations, "
+                "using the default value instead"
+            )
             max_pending_file_upload_operations = (
                 DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS
             )

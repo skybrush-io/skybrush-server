@@ -2,10 +2,15 @@
 
 from time import monotonic
 
+__all__ = ("MAVFTPUploadWindow",)
+
 BASELINE_IN_FLIGHT_PACKETS = 5
-TXBUF_LOW_WATER_DOWN_ALPHA = 0.5
-TXBUF_LOW_WATER_UP_ALPHA = 0.05
-TXBUF_GROWTH_THRESHOLDS = (
+"""Baseline number of unacknowledged MAVFTP packets that we would like to keep in flight
+(towards the drone from the GCS) during normal conditions. Default is set to 5 because
+ArduPilot has an incoming queue for 5 waiting MAVFTP requests.
+"""
+
+TXBUF_TARGET_WINDOW_SIZES = (
     (30, 10),
     (40, 11),
     (50, 12),
@@ -14,20 +19,61 @@ TXBUF_GROWTH_THRESHOLDS = (
     (80, 17),
     (90, 20),
 )
-TXBUF_CRITICAL_THRESHOLD = 10
-TXBUF_CRITICAL_REPORTS_TO_DECREASE = 1
-TXBUF_LOW_WATER_DOWNSCALE_THRESHOLD = 15
-TXBUF_LOW_WATER_RECOVERY_THRESHOLD = 20
-TXBUF_LOW_WATER_REPORTS_TO_DECREASE = 4
-MIN_SUSTAINED_WINDOW = 6
+"""Target window sizes that we are aiming for, depending on the amount of free tx buffer
+space sustained for a long time (as estimated by the low watermark property of the
+MAVFTPUploadWindow_ class). For instance, we aim for 15 in-flight packets if 70% of the
+tx buffer is free for a prolonged period of time. Below 30% the target is simply the
+baseline (i.e. `BASELINE_IN_FLIGHT_PACKETS`).
+"""
+
 REPORTS_PER_WINDOW_STEP = 2
+"""Number of reports proposing a change of window size needed before the window moves
+one step.
+"""
+
+TXBUF_CRITICAL_REPORTS_TO_DECREASE = 1
+"""Number of consecutive tx buffer updates that are below the criticality threshold
+that will trigger a decrease in the window size.
+"""
+
+TXBUF_CRITICAL_THRESHOLD = 10
+"""Percentage at or below which the tx buffer is considered to be in a critically full
+state. The window will start decreasing its size if this condition persists for at
+least `TXBUF_CRITICAL_REPORTS_TO_DECREASE` consecutive reports.
+"""
+
+TXBUF_LOW_WATER_DOWN_ALPHA = 0.5
+"""Smoothing factor that specifies how fast we are following changes in the free space
+in the tx buffer if the buffer is becoming _full_ (the free space goes _down_). A
+larger factor means that we react to such changes faster. Must be between 0 and 1.
+"""
+
+TXBUF_LOW_WATER_DOWNSCALE_THRESHOLD = 15
+"""Lower threshold on the low watermark; if the low watermark reaches or falls below
+this value, we increase the low water counter by 1, preparing for a downscale of the
+window size.
+"""
+
+TXBUF_LOW_WATER_RECOVERY_THRESHOLD = 20
+"""Upper threshold on the low watermark; if the low watermark reaches or rises above
+this value, we reset the low water counter to zero, stopping any downscaling that we
+were preparing for due to the decreasing tx buffer free space.
+"""
+
+TXBUF_LOW_WATER_UP_ALPHA = 0.05
+"""Smoothing factor that specifies how fast we are following changes in the free space
+in the tx buffer if the buffer is becoming _empty_ (the free space goes _up_). A
+larger factor means that we react to such changes faster. Must be between 0 and 1.
+"""
 
 TXBUF_REPORT_TIMEOUT = 5.0
-"""Maximum age of a report that contains the current state of the tx buffer from a
-MAVLink `RADIO_STATUS` packet. Packets that were received older than this many seconds
-are ignored and the upload window will be reset to its base state when attempting to
-update it with such a packet.
+"""Maximum age of a `RADIO_STATUS` report, in seconds. An update with an older report
+resets the window to a single packet. If two consecutive reports are further apart than
+this, the window restarts at `BASELINE_IN_FLIGHT_PACKETS`.
 """
+
+TXBUF_LOW_WATER_REPORTS_TO_DECREASE = 4
+MIN_SUSTAINED_WINDOW = 6
 
 
 class MAVFTPUploadWindow:
@@ -47,14 +93,37 @@ class MAVFTPUploadWindow:
     recent tx buffer reports.
     """
 
-    _last_buffer_report_created_at: float | None
-    """Timestamp when the last tx buffer report that we have processed was created;
+    _last_report_received_at: float | None
+    """Timestamp when the last tx buffer report that we have processed was received;
     `None` if we did not process any reports since the last reset.
     """
 
-    _last_txbuf: int | None
-    """Percentage of the tx buffer that was free according to the last report we
-    processed; `None` if no reports were processed since the last reset.
+    _low_watermark: float | None
+    """Smoothed estimate of the percentage of the tx buffer that stays free under
+    load; `None` if no reports were processed since the last reset.
+
+    The estimate follows falling free space quickly (`TXBUF_LOW_WATER_DOWN_ALPHA`)
+    and rising free space slowly (`TXBUF_LOW_WATER_UP_ALPHA`). A brief idle period
+    with a nearly empty buffer barely moves it. The first report after a reset or a
+    gap seeds it at no more than the lowest threshold in `TXBUF_TARGET_WINDOW_SIZES`.
+    """
+
+    _num_critical_txbuf_reports: int
+    """Counts the number of consecutive updates with a tx buffer report that was
+    below the critical threshold.
+    """
+
+    _num_low_water_reports: int
+    """Number of reports processed while the low watermark was at or below
+    `TXBUF_LOW_WATER_DOWNSCALE_THRESHOLD`. Reset when the watermark reaches
+    `TXBUF_LOW_WATER_RECOVERY_THRESHOLD`. The counter keeps its value between the two
+    thresholds.
+    """
+
+    _num_window_adjustment_reports: int
+    """Counts the number of updates that ended up with proposing a target window size
+    smaller or larger than the current window size. When this reaches
+    `REPORTS_PER_WINDOW_STEP`, we modify the window size towards the new target size.
     """
 
     def __init__(self, max_window_size: int = 1):
@@ -78,17 +147,16 @@ class MAVFTPUploadWindow:
     def _reset(self) -> None:
         """Resets the MAVFTP upload window to its base state."""
         self._current_window = 1
-        self._last_buffer_report_created_at = None
-        self._last_txbuf: int | None = None
-        self._low_watermark: float | None = None
-        self._critical_txbuf_reports = 0
-        self._low_water_reports = 0
-        self._window_adjustment_reports = 0
+        self._last_report_received_at = None
+        self._low_watermark = None
+        self._num_critical_txbuf_reports = 0
+        self._num_low_water_reports = 0
+        self._num_window_adjustment_reports = 0
 
     def update(
         self, txbuf: int, *, reported_at: float, now: float | None = None
     ) -> int:
-        """Return the window after observing a timestamped buffer report.
+        """Returns the window after observing a timestamped buffer report.
 
         Zero can mean an unimplemented field, so it selects the safe fallback.
         Invalid or stale reports reset all smoothing and adjustment counters.
@@ -96,7 +164,7 @@ class MAVFTPUploadWindow:
         Args:
             txbuf: percentage of the free transmitter buffer space
             reported_at: monotonic timestamp corresponding to the time when the buffer
-                report was created
+                report was received
             now: the current monotonic timestamp; `None` queries it automatically
 
         Returns:
@@ -109,17 +177,43 @@ class MAVFTPUploadWindow:
             self._reset()
             return 1
 
-        if reported_at != self._last_buffer_report_created_at:
+        if reported_at != self._last_report_received_at:
             was_fresh = (
-                self._last_buffer_report_created_at is not None
-                and reported_at - self._last_buffer_report_created_at
-                <= TXBUF_REPORT_TIMEOUT
+                self._last_report_received_at is not None
+                and reported_at - self._last_report_received_at <= TXBUF_REPORT_TIMEOUT
             )
-            self._last_buffer_report_created_at = reported_at
-            self._last_txbuf = txbuf
+            self._last_report_received_at = reported_at
             self._record(txbuf, was_fresh=was_fresh)
 
         return min(self._current_window, self.max_window_size)
+
+    def _adjust_window_size(self, delta: int) -> int:
+        """Adjusts the size of the current window by the given delta, clamped to the
+        range from 1 to `self.max_window_size`.
+
+        Returns:
+            the new size of the window
+        """
+        self._current_window = max(
+            1, min(self.max_window_size, self._current_window + delta)
+        )
+        return self._current_window
+
+    def _get_new_low_watermark(self, txbuf: int) -> float:
+        """Returns the proposed new low watermark based on the current one and a
+        new incoming sample.
+        """
+        if self._low_watermark is None:
+            return float(txbuf)
+
+        # Follow falling headroom quickly, but let the low-water estimate
+        # recover slowly. This prevents one brief idle sample from inflating the window.
+        alpha = (
+            TXBUF_LOW_WATER_DOWN_ALPHA
+            if txbuf < self._low_watermark
+            else TXBUF_LOW_WATER_UP_ALPHA
+        )
+        return self._low_watermark + alpha * (txbuf - self._low_watermark)
 
     def _record(self, txbuf: int, *, was_fresh: bool) -> None:
         """Updates the size of the window based on a buffer report that we have decided
@@ -137,71 +231,66 @@ class MAVFTPUploadWindow:
             # A single idle-time sample can be nearly 100%; seed at the growth
             # threshold and require subsequent reports to prove spare capacity.
             self._low_watermark = min(
-                float(txbuf), float(TXBUF_GROWTH_THRESHOLDS[0][0])
+                float(txbuf), float(TXBUF_TARGET_WINDOW_SIZES[0][0])
             )
-            self._critical_txbuf_reports = 0
-            self._low_water_reports = 0
-            self._window_adjustment_reports = 0
+            self._num_critical_txbuf_reports = 0
+            self._num_low_water_reports = 0
+            self._num_window_adjustment_reports = 0
             return
 
-        if self._low_watermark is None:
-            self._low_watermark = float(txbuf)
-        else:
-            # Follow falling headroom quickly, but let the low-water estimate
-            # recover slowly so one brief idle sample cannot inflate the window.
-            alpha = (
-                TXBUF_LOW_WATER_DOWN_ALPHA
-                if txbuf < self._low_watermark
-                else TXBUF_LOW_WATER_UP_ALPHA
-            )
-            self._low_watermark += alpha * (txbuf - self._low_watermark)
+        # Update the low watermark
+        self._low_watermark = self._get_new_low_watermark(txbuf)
 
+        # Update critical and low water report counters
         if txbuf <= TXBUF_CRITICAL_THRESHOLD:
-            self._critical_txbuf_reports += 1
+            self._num_critical_txbuf_reports += 1
         else:
-            self._critical_txbuf_reports = 0
-
+            self._num_critical_txbuf_reports = 0
         if self._low_watermark <= TXBUF_LOW_WATER_DOWNSCALE_THRESHOLD:
-            self._low_water_reports += 1
+            self._num_low_water_reports += 1
         elif self._low_watermark >= TXBUF_LOW_WATER_RECOVERY_THRESHOLD:
-            self._low_water_reports = 0
+            self._num_low_water_reports = 0
 
+        # Select the window size that we are targeting based on the maximum allowed
+        # window size, the baseline window size and the growth threshold table
         target_window = min(BASELINE_IN_FLIGHT_PACKETS, self.max_window_size)
-        if self._low_watermark is not None:
-            for threshold, candidate_window in TXBUF_GROWTH_THRESHOLDS:
-                if self._low_watermark >= threshold:
-                    target_window = min(candidate_window, self.max_window_size)
+        for threshold, candidate_window in TXBUF_TARGET_WINDOW_SIZES:
+            if self._low_watermark >= threshold:
+                target_window = min(candidate_window, self.max_window_size)
 
-        if self._critical_txbuf_reports >= TXBUF_CRITICAL_REPORTS_TO_DECREASE:
-            # Persistent near-full reports back off one packet at a time.
-            self._current_window = max(1, self._current_window - 1)
-            self._critical_txbuf_reports = 0
-            self._low_water_reports = 0
-            self._window_adjustment_reports = 0
+        # If the drone reports that the tx buffer is critically full persistently,
+        # we back off one packet at a time until the window size reaches 1.
+        if self._num_critical_txbuf_reports >= TXBUF_CRITICAL_REPORTS_TO_DECREASE:
+            self._adjust_window_size(-1)
+            self._num_critical_txbuf_reports = 0
+            self._num_low_water_reports = 0
+            self._num_window_adjustment_reports = 0
             return
 
-        if self._low_water_reports >= TXBUF_LOW_WATER_REPORTS_TO_DECREASE:
-            # Sustained low headroom reduces the window gradually, with a
-            # conservative floor before the stricter near-full rule applies.
-            self._low_water_reports = 0
+        # Sustained low headroom reduces the window gradually, with a
+        # conservative floor before the stricter near-full rule applies.
+        if self._num_low_water_reports >= TXBUF_LOW_WATER_REPORTS_TO_DECREASE:
+            self._num_low_water_reports = 0
             if self._current_window > MIN_SUSTAINED_WINDOW:
-                self._current_window -= 1
-                self._window_adjustment_reports = 0
+                self._adjust_window_size(-1)
+                self._num_window_adjustment_reports = 0
                 return
         elif self._current_window < BASELINE_IN_FLIGHT_PACKETS:
             # After sustained critical pressure, do not immediately jump back
             # to the baseline until the smoothed buffer shows real recovery.
-            if self._low_watermark < TXBUF_GROWTH_THRESHOLDS[0][0]:
+            if self._low_watermark < TXBUF_TARGET_WINDOW_SIZES[0][0]:
                 target_window = self._current_window
 
+        # If we have reached the target window size, reset the window adjustment
+        # report counter
         if target_window == self._current_window:
-            self._window_adjustment_reports = 0
-            return
-
-        self._window_adjustment_reports += 1
-        if self._window_adjustment_reports >= REPORTS_PER_WINDOW_STEP:
-            direction = 1 if target_window > self._current_window else -1
-            self._current_window = min(
-                max(self._current_window + direction, 1), self.max_window_size
-            )
-            self._window_adjustment_reports = 0
+            self._num_window_adjustment_reports = 0
+        else:
+            # Otherwise increase the counter and act if we have reached
+            # REPORTS_PER_WINDOW_STEP
+            self._num_window_adjustment_reports += 1
+            if self._num_window_adjustment_reports >= REPORTS_PER_WINDOW_STEP:
+                self._adjust_window_size(
+                    1 if target_window > self._current_window else -1
+                )
+                self._num_window_adjustment_reports = 0

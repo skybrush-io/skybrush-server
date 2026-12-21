@@ -18,11 +18,13 @@ from flockwave.server.errors import CommandInvocationError
 from flockwave.server.ext.mavlink.driver import MAVLinkDriver, MAVLinkUAV
 from flockwave.server.ext.mavlink.enums import MAVMessageType
 from flockwave.server.ext.mavlink.extension import MAVLinkDronesExtension
-from flockwave.server.ext.mavlink.file_upload import DEFAULT_MAX_FILE_UPLOAD_SIZE
+from flockwave.server.ext.mavlink.file_upload import (
+    DEFAULT_MAX_FILE_UPLOAD_SIZE,
+    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
+)
 from flockwave.server.ext.mavlink.ftp import (
     _MAVFTP_CLEANUP_TIMEOUT,
     _MAVFTP_RESET_TIMEOUT,
-    DEFAULT_MAVFTP_MAX_IN_FLIGHT,
     MAVFTP,
     MAVFTPErrorCode,
     MAVFTPMessage,
@@ -550,7 +552,10 @@ async def test_put_pipeline_closes_session_when_progress_consumer_stops(
     [(0, 1), (1, 5), (10, 5), (50, 5), (99, 5), (100, 5), (101, 1), (255, 1)],
 )
 def test_uav_mavftp_upload_window(txbuf: int, expected: int, rssi_mode: RSSIMode):
-    uav = MAVLinkUAV("42", MAVLinkDriver())
+    driver = MAVLinkDriver()
+    driver.max_pending_file_upload_operations = 20
+
+    uav = MAVLinkUAV("42", driver)
     uav._rssi_mode = rssi_mode
     message = SimpleNamespace(
         txbuf=txbuf, rssi=200, get_msgId=lambda: MAVMessageType.RADIO_STATUS
@@ -560,7 +565,10 @@ def test_uav_mavftp_upload_window(txbuf: int, expected: int, rssi_mode: RSSIMode
 
 
 def test_uav_mavftp_upload_window_missing_and_stale_reports():
-    uav = MAVLinkUAV("42", MAVLinkDriver())
+    driver = MAVLinkDriver()
+    driver.max_pending_file_upload_operations = 20
+
+    uav = MAVLinkUAV("42", driver)
     assert uav.mavftp_upload_window_size == 1
     uav.handle_message_radio_status(
         SimpleNamespace(txbuf=100, get_msgId=lambda: MAVMessageType.RADIO_STATUS)
@@ -575,7 +583,7 @@ async def test_uav_mavftp_upload_uses_configured_window(
     server: FakeMAVFTPServer, maximum: int, expected: int
 ):
     driver = MAVLinkDriver()
-    driver.mavftp_max_in_flight = maximum
+    driver.max_pending_file_upload_operations = maximum
     driver.send_packet = server  # ty:ignore[invalid-assignment]
     uav = MAVLinkUAV("42", driver)
     uav.handle_message_radio_status(
@@ -589,13 +597,13 @@ async def test_uav_mavftp_upload_uses_configured_window(
 @mark.parametrize(
     ("value", "expected"),
     [
-        (None, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
+        (None, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
         (1, 1),
         (25, 25),
-        (0, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
-        (-1, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
-        (257, DEFAULT_MAVFTP_MAX_IN_FLIGHT),
-        ("invalid", DEFAULT_MAVFTP_MAX_IN_FLIGHT),
+        (0, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
+        (-1, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
+        (65, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
+        ("invalid", DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
     ],
 )
 def test_mavftp_max_in_flight_configuration(value, expected: int):
@@ -603,7 +611,7 @@ def test_mavftp_max_in_flight_configuration(value, expected: int):
     extension.log = Mock()
     driver = MAVLinkDriver()
     extension.configure_driver(driver, {"mavftp_max_in_flight": value})
-    assert driver.mavftp_max_in_flight == expected
+    assert driver.max_pending_file_upload_operations == expected
 
 
 @mark.parametrize("override", [None, "", "uav-{0}"])

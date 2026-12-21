@@ -50,9 +50,6 @@ FTPPath = str | bytes
 _MAVFTP_CHUNK_SIZE = 239
 """Maximum number of bytes allowed in a single read/write operation."""
 
-DEFAULT_MAVFTP_MAX_IN_FLIGHT = 20
-"""Default maximum number of unacknowledged upload packets per UAV."""
-
 _MAVFTP_CLEANUP_TIMEOUT = 3
 """Number of seconds to wait for the UAV to acknowledge a message that closes
 a session or resets all sessions when the transfer was cancelled.

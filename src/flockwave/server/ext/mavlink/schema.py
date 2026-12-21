@@ -8,8 +8,10 @@ from .autopilots import (
     ArduRover,
 )
 from .enums import MAVSeverity
-from .file_upload import DEFAULT_MAX_FILE_UPLOAD_SIZE
-from .ftp import DEFAULT_MAVFTP_MAX_IN_FLIGHT
+from .file_upload import (
+    DEFAULT_MAX_FILE_UPLOAD_SIZE,
+    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
+)
 from .rssi import RSSIMode
 
 __all__ = ("schema",)
@@ -333,7 +335,7 @@ schema = {
                 "older-than-five-second reports use one packet. Set to 1 "
                 "to disable pipelining."
             ),
-            "default": DEFAULT_MAVFTP_MAX_IN_FLIGHT,
+            "default": DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
             "propertyOrder": 16000,
         },
         # packet_loss is an advanced setting and is not included here

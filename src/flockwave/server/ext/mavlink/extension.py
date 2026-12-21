@@ -30,8 +30,10 @@ from .autopilots import (
 from .channel import use_mavlink_message_channel_factory
 from .driver import MAVLinkDriver, MAVLinkUAV
 from .errors import InvalidSigningKeyError
-from .file_upload import DEFAULT_MAX_FILE_UPLOAD_SIZE
-from .ftp import DEFAULT_MAVFTP_MAX_IN_FLIGHT
+from .file_upload import (
+    DEFAULT_MAX_FILE_UPLOAD_SIZE,
+    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
+)
 from .led_lights import LEDLightConfigurationSignalDispatcher
 from .network import MAVLinkNetwork
 from .packets import create_rc_override_packet
@@ -176,13 +178,18 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
             max_file_upload_size = DEFAULT_MAX_FILE_UPLOAD_SIZE
 
         try:
-            mavftp_max_in_flight = optional_int(
+            max_pending_file_upload_operations = optional_int(
                 configuration.get("mavftp_max_in_flight")
             )
         except (TypeError, ValueError, OverflowError):
-            mavftp_max_in_flight = None
-        if mavftp_max_in_flight is None or not 1 <= mavftp_max_in_flight <= 256:
-            mavftp_max_in_flight = DEFAULT_MAVFTP_MAX_IN_FLIGHT
+            max_pending_file_upload_operations = None
+        if (
+            max_pending_file_upload_operations is None
+            or not 1 <= max_pending_file_upload_operations <= 64
+        ):
+            max_pending_file_upload_operations = (
+                DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS
+            )
 
         driver.assume_data_streams_configured = assume_data_streams_configured
         driver.autopilot_factory = autopilot_factory
@@ -191,7 +198,7 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
         driver.log = self.log
         driver.mandatory_custom_mode = optional_int(configuration.get("custom_mode"))
         driver.max_file_upload_size = max_file_upload_size
-        driver.mavftp_max_in_flight = mavftp_max_in_flight
+        driver.max_pending_file_upload_operations = max_pending_file_upload_operations
         driver.run_in_background = self.run_in_background
         driver.send_packet = self._send_packet
         driver.use_bulk_parameter_uploads = use_bulk_parameter_uploads

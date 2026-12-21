@@ -93,11 +93,11 @@ from .enums import (
 )
 from .file_upload import (
     DEFAULT_MAX_FILE_UPLOAD_SIZE,
+    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
     decode_file_upload_data,
     validate_remote_file_path,
 )
 from .ftp import (
-    DEFAULT_MAVFTP_MAX_IN_FLIGHT,
     MAVFTP,
     MAVFTPErrorCode,
     OperationNotAcknowledgedError,
@@ -202,8 +202,10 @@ class MAVLinkDriver(UAVDriver["MAVLinkUAV"]):
     ``__file_upload`` command, in bytes.
     """
 
-    mavftp_max_in_flight: int = DEFAULT_MAVFTP_MAX_IN_FLIGHT
-    """Maximum number of unacknowledged MAVFTP upload packets per UAV."""
+    max_pending_file_upload_operations: int = DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS
+    """Maximum number of pending (unacknowledged) MAVFTP upload packets allowed per
+    UAV.
+    """
 
     run_in_background: Callable[[Callable[[], Awaitable[None]]], None]
     """A function that should be called by the driver whenever it wants to
@@ -1540,7 +1542,7 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         """Adaptive upload window from recent radio transmit-buffer reports."""
         if self._mavftp_upload_window is None:
             self._mavftp_upload_window = MAVFTPUploadWindow(
-                self.driver.mavftp_max_in_flight
+                self.driver.max_pending_file_upload_operations
             )
         record = self._last_messages.get(MAVMessageType.RADIO_STATUS)
         if record is None:

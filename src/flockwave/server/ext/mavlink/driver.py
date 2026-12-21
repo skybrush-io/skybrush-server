@@ -1546,7 +1546,7 @@ class MAVLinkUAV(UAVBase[MAVLinkDriver]):
         if record is None:
             return 1
         return self._mavftp_upload_window.update(
-            record.message.txbuf, record.timestamp, monotonic()
+            record.message.txbuf, reported_at=record.timestamp
         )
 
     async def get_parameter(self, name: str, fetch: bool = False) -> float:

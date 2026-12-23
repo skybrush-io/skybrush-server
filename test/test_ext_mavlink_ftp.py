@@ -10,7 +10,7 @@ from itertools import cycle, islice
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from flockwave.concurrency import FixedRetryPolicy
+from flockwave.concurrency import FixedRetryPolicy, TCPRetransmissionTimeout
 from pytest import fixture, mark, raises
 from trio import CancelScope, TooSlowError, current_time, sleep, sleep_forever
 from trio.lowlevel import checkpoint
@@ -693,6 +693,7 @@ async def test_put_pipeline_timeout_cancels_other_writes(
     server.before_reply = tracker
     ftp = create_ftp(server, 3)
     ftp._retry_policy = FixedRetryPolicy(max_retries=1, timeout=0.01)
+    ftp._adaptive_timeout = TCPRetransmissionTimeout(min_timeout=0.01, max_timeout=0.01)
     started_at = current_time()
     with raises(TooSlowError):
         await ftp.put(b"x" * 5000, "/foo.bin")
@@ -701,6 +702,37 @@ async def test_put_pipeline_timeout_cancels_other_writes(
     assert not server._sessions
     assert server.opcodes[-1] == MAVFTPOpCode.TERMINATE_SESSION
     assert MAVFTPOpCode.CALC_FILE_CRC32 not in server.opcodes
+
+
+@mark.parametrize("window", [1, 3])
+async def test_put_keeps_backed_off_timeout_on_slow_link(
+    server: FakeMAVFTPServer, autojump_clock, window: int
+):
+    """Uploads a file while every write reply takes longer than the timeout that
+    the retry policy learned from the fast CREATE_FILE reply.
+
+    Tests that only the writes of the first window time out. The backed-off
+    timeout must carry over to the next writes, and every later write must be
+    sent once.
+    """
+    attempts: dict[int, int] = {}
+
+    def count_write(request: MAVFTPMessage) -> None:
+        if request.opcode == MAVFTPOpCode.WRITE_FILE:
+            attempts[request.offset] = attempts.get(request.offset, 0) + 1
+
+    server.on_request = count_write
+    server.before_reply = PendingWriteTracker(0.15)
+    ftp = create_ftp(server, window)
+    data = b"x" * (239 * 20)
+    await ftp.put(data, "/foo.bin")
+
+    assert server.files["foo.bin"] == data
+    first_window = {239 * index for index in range(window)}
+    assert all(attempts[offset] > 1 for offset in first_window)
+    assert all(
+        count == 1 for offset, count in attempts.items() if offset not in first_window
+    )
 
 
 async def test_put_pipeline_nak_preserves_exception_and_closes_session(

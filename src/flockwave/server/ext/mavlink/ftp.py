@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Iterator
 from contextlib import aclosing, asynccontextmanager
-from copy import copy
 from dataclasses import dataclass
 from enum import Enum, IntEnum
 from errno import EEXIST, ENOSPC
@@ -17,8 +16,10 @@ from struct import Struct
 from typing import TYPE_CHECKING, Protocol
 
 from flockwave.concurrency import (
-    AdaptiveExponentialBackoffPolicy,
+    AdaptiveTimeout,
+    ExponentialBackoffPolicy,
     RetryPolicy,
+    TCPRetransmissionTimeout,
     run_with_retries,
 )
 from trio import (
@@ -50,6 +51,13 @@ FTPPath = str | bytes
 
 _MAVFTP_CHUNK_SIZE = 239
 """Maximum number of bytes allowed in a single read/write operation."""
+
+_MAVFTP_RETRY_POLICY = ExponentialBackoffPolicy(
+    timeout=0.1, max_retries=600, max_timeout=3
+)
+"""Retry policy of MAVFTP messages. The timeout of the first attempt comes from the
+adaptive timeout of the connection once it has learned the round-trip time.
+"""
 
 _MAVFTP_CLEANUP_TIMEOUT = 3
 """Number of seconds to wait for the UAV to acknowledge a message that closes
@@ -483,6 +491,11 @@ class MAVFTP:
     this connection.
     """
 
+    _adaptive_timeout: AdaptiveTimeout
+    """The adaptive timeout of the link to the UAV. It learns the round-trip time
+    from every MAVFTP message of the connection.
+    """
+
     _sender: UAVBoundPacketSenderFn
     """A function that can be called to send a MAVFTP message associated to
     this MAVFTP object.
@@ -523,10 +536,9 @@ class MAVFTP:
         self._closed = False
         self._closing = False
 
-        self._retry_policy = AdaptiveExponentialBackoffPolicy(
-            max_retries=600,
-            base_timeout=0.1,
-            max_timeout=3,
+        self._retry_policy = _MAVFTP_RETRY_POLICY
+        self._adaptive_timeout = TCPRetransmissionTimeout(
+            min_timeout=0.05, max_timeout=3
         )
 
         self._path = PurePosixPath("/")
@@ -916,9 +928,6 @@ class MAVFTP:
         encoded_message = message.encode(next(self._seq)).ljust(251, b"\x00")
         expected_seq_no = next(self._seq)
         sender = self._sender
-        # Retry policies hold mutable per-operation state. Give concurrent
-        # requests independent state, seeded from the latest completed request.
-        retry_policy = copy(self._retry_policy)
 
         async def do_send():
             reply = await sender(
@@ -932,13 +941,16 @@ class MAVFTP:
 
         while True:
             try:
-                reply = await run_with_retries(do_send, policy=retry_policy)
+                reply = await run_with_retries(
+                    do_send,
+                    self._retry_policy,
+                    adaptive_timeout=self._adaptive_timeout,
+                )
             except TimeoutError:
                 raise TooSlowError(
                     "No response received for MAVFTP packet in time"
                 ) from None
 
-            self._retry_policy = retry_policy
             reply = MAVFTPMessage.decode(reply.payload)
             if reply.is_ack:
                 return reply

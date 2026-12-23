@@ -7,23 +7,35 @@ from flockwave.ext.utils import get_json_schema_from_pydantic_model
 from pydantic import BaseModel, ValidationError
 from pytest import mark, raises
 
+import flockwave.server.ext.ssdp.extension as ssdp_extension
 import flockwave.server.ports as ports
 from flockwave.server.ext.audit_log import AuditLogConfig
+from flockwave.server.ext.auth_basic import (
+    BasicAuthenticationConfig,
+    PasswordDataSourceConfig,
+    create_validator_from_config,
+)
 from flockwave.server.ext.auth_jwt import JWTAuthenticationConfig
 from flockwave.server.ext.auto_shutdown import AutoShutdownConfig
 from flockwave.server.ext.connection_limits import ConnectionLimitsConfig
-from flockwave.server.ext.events.extension import (
+from flockwave.server.ext.events.config import (
     DEFAULT_COALESCING_DELAY,
     EventsConfig,
 )
 from flockwave.server.ext.fd import FDConfig
-from flockwave.server.ext.frontend.extension import FrontendConfig
+from flockwave.server.ext.frontend.config import FrontendConfig
+from flockwave.server.ext.http_server.config import HTTPServerConfig
 from flockwave.server.ext.logging import LoggingConfig
+from flockwave.server.ext.motion_capture.config import MotionCaptureConfig
+from flockwave.server.ext.motion_capture.mapping import (
+    NameRemapping,
+    NameRemappingRuleType,
+)
 from flockwave.server.ext.rc import RCConfig
 from flockwave.server.ext.rc_udp import RCUDPConfig
-from flockwave.server.ext.show.config import StartMethod
-from flockwave.server.ext.show.extension import DroneShowExtensionConfig
-from flockwave.server.ext.socketio.extension import SocketIOConfig
+from flockwave.server.ext.show.config import DroneShowExtensionConfig, StartMethod
+from flockwave.server.ext.socketio.config import SocketIOConfig
+from flockwave.server.ext.ssdp.config import SSDPConfig
 from flockwave.server.ext.tcp import TCPConfig
 from flockwave.server.ext.timesync.config import TimeSyncConfig
 from flockwave.server.ext.timesync.constants import (
@@ -38,6 +50,7 @@ from flockwave.server.ext.virtual_clocks import VirtualClocksConfig
 PYDANTIC_EXTENSIONS = (
     "audit_log",
     "auth",
+    "auth_basic",
     "auth_jwt",
     "auto_shutdown",
     "connection_limits",
@@ -47,15 +60,19 @@ PYDANTIC_EXTENSIONS = (
     "frontend",
     "gps",
     "http",
+    "http_server",
     "insomnia",
     "kp_index",
+    "location",
     "location_from_uavs",
     "logging",
     "mavlink",
+    "motion_capture",
     "rc",
     "rc_udp",
     "show",
     "socketio",
+    "ssdp",
     "tcp",
     "timesync",
     "udp",
@@ -143,6 +160,23 @@ def test_schema_is_pydantic_model_and_inline(name: str):
                 "timeout": 1,
             },
         ),
+        (BasicAuthenticationConfig, {"sources": []}),
+        (MotionCaptureConfig, {"frame_rate": 10}),
+        (
+            HTTPServerConfig,
+            {
+                "host": "localhost",
+                "port": None,
+                "certfile": None,
+                "keyfile": None,
+                "websocket_max_message_size": 100 * 1024 * 1024,
+                "startup_delay": 0,
+            },
+        ),
+        (
+            SSDPConfig,
+            {"label": None, "multicast_group": "239.255.255.250", "port": None},
+        ),
     ],
 )
 def test_defaults_match_previous_behaviour(
@@ -195,6 +229,21 @@ def test_unix_socket_default_path():
         (RCUDPConfig, {"endianness": "middle"}),
         (RCUDPConfig, {"range": [0, 1, 2]}),
         (RCUDPConfig, {"timeout": -1}),
+        (BasicAuthenticationConfig, {"sources": [{"type": "ldap", "value": "x"}]}),
+        (BasicAuthenticationConfig, {"sources": [{"type": "single", "value": "u"}]}),
+        (BasicAuthenticationConfig, {"sources": [{"type": "htpasswd", "value": ""}]}),
+        (BasicAuthenticationConfig, {"sources": [{"type": "htpasswd"}]}),
+        (BasicAuthenticationConfig, {"sources": {"type": "htpasswd"}}),
+        (MotionCaptureConfig, {"frame_rate": "fast"}),
+        (MotionCaptureConfig, {"mapping": {"rules": [{"type": "rename"}]}}),
+        (
+            MotionCaptureConfig,
+            {"mapping": {"rules": [{"type": "regex", "value": "("}]}},
+        ),
+        (HTTPServerConfig, {"port": 0}),
+        (HTTPServerConfig, {"startup_delay": -1}),
+        (HTTPServerConfig, {"websocket_max_message_size": 0}),
+        (SSDPConfig, {"port": 70000}),
     ],
 )
 def test_invalid_values_are_rejected(
@@ -355,3 +404,102 @@ def test_show_point_of_no_return_keeps_fractions():
 
     assert config.default_start_method is StartMethod.AUTO
     assert config.point_of_no_return_seconds == -10.5
+
+
+def test_auth_basic_single_source():
+    """Validates an auth_basic configuration with an explicit username-password
+    pair and creates its validator.
+
+    Tests that the validator accepts the configured pair only.
+    """
+    config = BasicAuthenticationConfig.model_validate(
+        {"sources": [{"type": "single", "value": "user secret password"}]}
+    )
+    validator = create_validator_from_config(config.sources[0])
+
+    assert validator("user", "secret password")
+    assert not validator("user", "wrong")
+
+
+def test_auth_basic_missing_htpasswd_file_is_a_runtime_error(tmp_path):
+    """Creates the validator of a valid htpasswd source whose file does not
+    exist.
+
+    Tests that the configuration validates and the missing file is reported
+    only when the validator is created.
+    """
+    source = PasswordDataSourceConfig(type="htpasswd", value=str(tmp_path / "x"))
+
+    with raises(FileNotFoundError):
+        create_validator_from_config(source)
+
+
+def test_motion_capture_name_mapping():
+    """Validates a motion capture configuration with rules that strip a prefix
+    and reject names that do not match a regular expression, and applies them.
+
+    Tests that the rules are applied in order, and that a rule without a type
+    accepts every name.
+    """
+    config = MotionCaptureConfig.model_validate(
+        {
+            "frame_rate": 0,
+            "mapping": {
+                "rules": [
+                    {"type": "strip_prefix", "value": "drone_"},
+                    {"type": "regex", "value": "[0-9]+"},
+                    {"value": "ignored"},
+                ]
+            },
+        }
+    )
+    remap = NameRemapping.from_configuration(config.mapping)
+
+    assert config.mapping.rules[2].type is NameRemappingRuleType.ACCEPT
+    assert remap("drone_12abc") == "12"
+    assert remap("other") == "other"
+
+
+def test_motion_capture_form_offers_strip_prefix_for_new_rules():
+    """Generates the JSON schema of the motion capture configuration.
+
+    Tests that the form offers the strip prefix rule type for new rules, while
+    a rule without a type in a file accepts every name.
+    """
+    schema = MotionCaptureConfig.model_json_schema()
+    rule = schema["properties"]["mapping"]["properties"]["rules"]["items"]
+
+    assert rule["properties"]["type"]["default"] == "strip_prefix"
+
+
+def test_http_server_optional_settings():
+    """Generates the JSON schema of the http_server configuration.
+
+    Tests that the certificate files are optional strings without a default,
+    and that the startup delay is hidden.
+    """
+    properties = HTTPServerConfig.model_json_schema()["properties"]
+
+    for key in ("certfile", "keyfile"):
+        assert properties[key]["type"] == "string"
+        assert properties[key]["required"] is False
+        assert "default" not in properties[key]
+    assert "startup_delay" not in properties
+    assert HTTPServerConfig.model_validate({"startup_delay": 2}).startup_delay == 2
+
+
+def test_ssdp_label_default_follows_server_name(monkeypatch):
+    """Generates the JSON schema of the ssdp configuration without a running
+    server and with a server that has a name.
+
+    Tests that the form offers the name of the running server as the default
+    service name.
+    """
+    monkeypatch.setattr(ssdp_extension, "app", None)
+    assert SSDPConfig.model_json_schema()["properties"]["label"]["default"] == ""
+
+    fake_app = type("App", (), {"config": {"SERVER_NAME": "Skybrush at home"}})()
+    monkeypatch.setattr(ssdp_extension, "app", fake_app)
+    label = SSDPConfig.model_json_schema()["properties"]["label"]
+    assert label["default"] == "Skybrush at home"
+    assert label["required"] is False

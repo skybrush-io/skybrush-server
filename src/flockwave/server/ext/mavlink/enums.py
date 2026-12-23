@@ -2,6 +2,7 @@ from enum import Enum, IntEnum, IntFlag
 from struct import Struct
 
 from flockwave.server.model.gps import GPSFixType as OurGPSFixType
+from flockwave.server.utils.json_schema import enum_json_schema
 
 __all__ = ("MAVComponent",)
 
@@ -383,13 +384,11 @@ class MAVSeverity(IntEnum):
 
     @classmethod
     def json_schema(cls, **kwds):
-        return {
-            "type": "string",
-            "enum": [x.name.lower() for x in cls],
-            "options": {"enum_titles": [x.name.capitalize() for x in cls]},
-            "default": MAVSeverity.NOTICE.name,
+        return enum_json_schema(
+            {x.name.lower(): x.name.capitalize() for x in cls},
+            default=MAVSeverity.NOTICE.name,
             **kwds,
-        }
+        )
 
 
 class MAVState(IntEnum):

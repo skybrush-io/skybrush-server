@@ -12,8 +12,9 @@ from base64 import b64decode
 from collections.abc import Callable, Mapping
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, model_validator
 from trio import sleep_forever
 
 from flockwave.server.ext.auth import AuthenticationExtensionAPI
@@ -22,6 +23,11 @@ from flockwave.server.model.authentication import (
     AuthenticationResult,
 )
 from flockwave.server.model.client import Client
+from flockwave.server.utils.json_schema import (
+    FormSchemaModel,
+    enum_json_schema,
+    omit_model_title_and_description,
+)
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -33,9 +39,6 @@ HashComparator = Callable[[str, str], bool]
 
 PasswordValidator = Callable[[str, str], bool]
 """Type specification for a password validator function."""
-
-PasswordValidatorSpecification = dict[str, str]
-"""Type specification for password validator specification objects."""
 
 
 class PasswordDataSourceType(Enum):
@@ -51,6 +54,68 @@ class PasswordDataSourceType(Enum):
     def __init__(self, id: str, description: str):
         self.id = id
         self.description = description
+
+
+def _password_data_source_schema(schema: dict[str, Any]) -> None:
+    omit_model_title_and_description(schema)
+    schema["options"] = {"disable_properties": False}
+
+
+class PasswordDataSourceConfig(BaseModel):
+    """Configuration of a single password data source."""
+
+    model_config = ConfigDict(json_schema_extra=_password_data_source_schema)
+
+    type: Annotated[
+        Literal["htpasswd", "single"],
+        WithJsonSchema(
+            enum_json_schema({e.id: e.description for e in PasswordDataSourceType})
+        ),
+    ] = Field(
+        default="htpasswd",
+        title="Type",
+        description="Type of the data source",
+    )
+    """The type of the data source; one of the IDs in `PasswordDataSourceType`."""
+
+    value: str = Field(
+        title="Value",
+        description=(
+            "The data source itself. For Apache htpasswd files, this must be "
+            "the path to the htpasswd file. For explicit username-password "
+            "pairs, this must be the username and the password, separated by "
+            "whitespace."
+        ),
+    )
+    """The path of the htpasswd file, or the username and the password separated
+    by whitespace.
+    """
+
+    @model_validator(mode="after")
+    def _check_value(self) -> PasswordDataSourceConfig:
+        if self.type == PasswordDataSourceType.SINGLE.id:
+            if len(self.value.split(None, 1)) < 2:
+                raise ValueError("Missing username or password in password data source")
+        elif not self.value:
+            raise ValueError(
+                "No filename was specified for Apache htpasswd data source"
+            )
+        return self
+
+
+class BasicAuthenticationConfig(FormSchemaModel):
+    """Configuration model for the auth_basic extension."""
+
+    sources: list[PasswordDataSourceConfig] = Field(
+        default_factory=list,
+        title="Password data sources",
+        description=(
+            "WARNING: do not use explicit username-password pairs as these "
+            "are stored in plain text in the configuration file. Use another "
+            "data source in production."
+        ),
+        json_schema_extra={"format": "table", "default": []},
+    )
 
 
 # ############################################################################
@@ -140,45 +205,24 @@ def reject_all(username: str, password: str) -> bool:
 # ############################################################################
 
 
-def create_validator_from_config(
-    spec: PasswordValidatorSpecification,
-) -> PasswordValidator:
+def create_validator_from_config(spec: PasswordDataSourceConfig) -> PasswordValidator:
     """Creates a PasswordValidator_ instance from its representation in the
     configuration object of the extension.
 
     Parameters:
-        spec: the specification in the configuration object, with keys named
-            ``type`` and ``value``
+        spec: the configuration of the password data source
 
     Returns:
         an appropriate PasswordValidator_ instance
 
     Raises:
-        RuntimeError: for invalid configuration objects
-        FileNotFound: when the password file is not found
+        FileNotFoundError: when the password file is not found
     """
-    type = spec.get("type")
-    value = spec.get("value")
-
-    if not isinstance(type, str) or not isinstance(value, str):
-        raise RuntimeError(f"invalid password data source: {spec!r}")
-
-    if type == PasswordDataSourceType.SINGLE.id:
-        parts = value.split(None, 1)
-        if len(parts) < 2:
-            raise RuntimeError(
-                f"missing username or password in password data source: {value!r}"
-            )
-        return create_single_validator(parts[0], parts[1])
-    elif type == PasswordDataSourceType.HTPASSWD.id:
-        if value:
-            return create_htpasswd_validator(value)
-        else:
-            raise RuntimeError(
-                "no filename was specified for Apache htpasswd data source"
-            )
+    if spec.type == PasswordDataSourceType.SINGLE.id:
+        username, password = spec.value.split(None, 1)
+        return create_single_validator(username, password)
     else:
-        raise RuntimeError(f"unknown password data source: {type!r}")
+        return create_htpasswd_validator(spec.value)
 
 
 # ############################################################################
@@ -222,27 +266,21 @@ class BasicAuthentication(AuthenticationMethod):
         return "basic"
 
 
-async def run(app: SkybrushServer, configuration, logger: Logger):
+async def run(
+    app: SkybrushServer, configuration: BasicAuthenticationConfig, logger: Logger
+):
     auth = BasicAuthentication()
-    sources = configuration.get("sources", ())
 
-    if not hasattr(sources, "__iter__"):
-        logger.error(
-            "Invalid configuration; password data sources must be stored in an array"
-        )
-
-    for spec in sources:
+    for spec in configuration.sources:
         validator: PasswordValidator | None = None
 
         try:
             validator = create_validator_from_config(spec)
         except FileNotFoundError:
-            filename = repr(spec.get("value"))
             logger.error(
-                f"Password file not found: {filename}", extra={"telemetry": "ignore"}
+                f"Password file not found: {spec.value!r}",
+                extra={"telemetry": "ignore"},
             )
-        except RuntimeError as ex:
-            logger.error(str(ex), extra={"telemetry": "ignore"})
         except Exception:
             logger.exception("Unexpected error while creating password validator")
 
@@ -255,45 +293,4 @@ async def run(app: SkybrushServer, configuration, logger: Logger):
 
 dependencies = ("auth",)
 description = "Basic username-password based authentication"
-schema = {
-    "properties": {
-        "sources": {
-            "title": "Password data sources",
-            "type": "array",
-            "format": "table",
-            "items": {
-                "type": "object",
-                "options": {"disable_properties": False},
-                "properties": {
-                    "type": {
-                        "type": "string",
-                        "title": "Type",
-                        "description": "Type of the data source",
-                        "default": PasswordDataSourceType.HTPASSWD.id,
-                        "enum": [e.id for e in PasswordDataSourceType],
-                        "options": {
-                            "enum_titles": [
-                                e.description for e in PasswordDataSourceType
-                            ]
-                        },
-                    },
-                    "value": {
-                        "type": "string",
-                        "title": "Value",
-                        "description": (
-                            "The data source itself. For Apache htpasswd files, "
-                            "this must be the path to the htpasswd file. For "
-                            "explicit username-password pairs, this must be the "
-                            "username and the password, separated by whitespace."
-                        ),
-                    },
-                },
-            },
-            "description": (
-                "WARNING: do not use explicit username-password pairs as these "
-                "are stored in plain text in the configuration file. Use another "
-                "data source in production."
-            ),
-        }
-    }
-}
+schema = BasicAuthenticationConfig

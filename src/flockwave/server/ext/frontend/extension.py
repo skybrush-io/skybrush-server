@@ -8,11 +8,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import BaseModel, Field
 from quart import render_template, url_for
 
 from flockwave.server.ext.http_server import HTTPServerExtensionAPI
 from flockwave.server.utils.quart import make_blueprint
+
+from .config import FrontendConfig
 
 __all__ = ("load",)
 
@@ -49,25 +50,6 @@ class FrontPageLink:
 
 front_page_links: list[FrontPageLink] = []
 """The list of currently registered front page links."""
-
-
-class FrontendConfig(BaseModel):
-    """Configuration model for the frontend extension."""
-
-    path: str = Field(
-        default="",
-        title="Static files folder",
-        description=(
-            "Folder containing a custom frontend with an index.html file. Leave "
-            "it empty to serve the built-in index page."
-        ),
-    )
-
-    route: str = Field(
-        default="/app",
-        title="Route",
-        description="URL path where the frontend is served.",
-    )
 
 
 def load(app, configuration: FrontendConfig):

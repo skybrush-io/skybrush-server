@@ -39,6 +39,11 @@ from flockwave.server.utils import nop, overridden
 
 from .channel import Channel
 from .comm import create_communication_manager
+from .config import (
+    MAVLinkNetworkSpecification,
+    MAVLinkSigningConfiguration,
+    MAVLinkStatusTextTargetSpecification,
+)
 from .driver import MAVLinkDriver, MAVLinkUAV
 from .enums import MAVAutopilot, MAVComponent, MAVMessageType, MAVState, MAVType
 from .errors import InvalidSystemIdError
@@ -46,7 +51,6 @@ from .led_lights import MAVLinkLEDLightConfigurationManager
 from .packets import DroneShowStatus
 from .rssi import RSSIMode
 from .rtk import RTKCorrectionPacketEncoder
-from .signing import MAVLinkSigningConfiguration
 from .statustext import StatusTextManager
 from .takeoff import MAVLinkScheduledTakeoffManager
 from .time import MAVLinkTimeAxisConfigurationManager
@@ -55,8 +59,6 @@ from .types import (
     MAVLinkMessageMatcher,
     MAVLinkMessageRoutingTable,
     MAVLinkMessageSpecification,
-    MAVLinkNetworkSpecification,
-    MAVLinkStatusTextTargetSpecification,
 )
 from .utils import (
     is_mavlink_vehicle,

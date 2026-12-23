@@ -9,7 +9,14 @@ from pytest import mark, raises
 from flockwave.server.config import EXTENSIONS
 from flockwave.server.ext.mavlink import schema
 from flockwave.server.ext.mavlink.autopilots import ArduCopter
-from flockwave.server.ext.mavlink.config import MAVLinkConfig
+from flockwave.server.ext.mavlink.config import (
+    CONNECTION_PRESETS,
+    DEFAULT_ROUTING,
+    MAVLinkConfig,
+    MAVLinkNetworkSpecification,
+    MAVLinkSigningConfiguration,
+    MAVLinkStatusTextTargetSpecification,
+)
 from flockwave.server.ext.mavlink.driver import MAVLinkDriver
 from flockwave.server.ext.mavlink.enums import MAVSeverity
 from flockwave.server.ext.mavlink.extension import MAVLinkDronesExtension
@@ -18,13 +25,6 @@ from flockwave.server.ext.mavlink.file_upload import (
     DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
 )
 from flockwave.server.ext.mavlink.rssi import RSSIMode
-from flockwave.server.ext.mavlink.signing import MAVLinkSigningConfiguration
-from flockwave.server.ext.mavlink.types import (
-    CONNECTION_PRESETS,
-    DEFAULT_ROUTING,
-    MAVLinkNetworkSpecification,
-    MAVLinkStatusTextTargetSpecification,
-)
 
 KEY = bytes(range(32))
 """A valid MAVLink signing key."""

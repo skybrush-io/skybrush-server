@@ -33,11 +33,15 @@ from flockwave.connections import IPAddressAndPort
 from flockwave.networking import create_socket
 from trio import sleep
 
-from flockwave.server.ports import suggest_port_number_for_service, use_port
+from flockwave.server.ports import (
+    suggest_port_number_for_service,
+    use_port,
+)
 from flockwave.server.registries import find_in_registry
 from flockwave.server.utils import overridden
 from flockwave.server.version import __version__ as skybrush_version
 
+from .config import SSDPConfig
 from .registry import CallableReturningURI, UPnPServiceRegistry
 from .types import SSDPExtensionAPIDict
 
@@ -328,7 +332,7 @@ def prepare_response(
 ############################################################################
 
 
-def load(app, configuration, logger):
+def load(app, configuration: SSDPConfig, logger):
     global registry
 
     # Create a registry to store the registered service IDs
@@ -360,17 +364,21 @@ def unload():
     registry = None
 
 
-async def run(app: SkybrushServer, configuration, logger: Logger):
+async def run(app: SkybrushServer, configuration: SSDPConfig, logger: Logger):
     """Loop that listens for incoming messages and calls a handler
     function for each incoming message.
     """
     SERVICE = "ssdp"
 
-    multicast_group = configuration.get("multicast_group", "239.255.255.250")
-    port = configuration.get("port", suggest_port_number_for_service(SERVICE))
+    multicast_group = configuration.multicast_group
+    port = configuration.port
+    if port is None:
+        port = suggest_port_number_for_service(SERVICE)
     label = getenv(
         "SKYBRUSH_SSDP_LABEL",
-        configuration.get("label", app.config.get("SERVER_NAME")),
+        configuration.label
+        if configuration.label is not None
+        else app.config.get("SERVER_NAME"),
     )
 
     # Set up the extension context
@@ -453,49 +461,5 @@ async def receive_ssdp_messages(multicast_group: str, port: int, *, sender):
             await handle_message(data, address, socket=sender)
 
 
-def get_schema():
-    global app
-    return {
-        "properties": {
-            "label": {
-                "type": "string",
-                "title": "Service name",
-                "description": (
-                    "Tick the checkbox to override the default service name used in "
-                    "UPnP/SSDP announcements"
-                ),
-                "default": app.config.get("SERVER_NAME") if app else "",
-                "required": False,
-                "propertyOrder": 10,
-            },
-            "multicast_group": {
-                "type": "string",
-                "title": "Multicast group",
-                "description": (
-                    "Multicast group to join when listening for UPnP/SSDP discovery "
-                    "requests. Tick the checkbox to override the default multicast "
-                    "group."
-                ),
-                "default": "239.255.255.250",
-                "required": False,
-                "propertyOrder": 20,
-            },
-            "port": {
-                "type": "integer",
-                "title": "Port",
-                "description": (
-                    "Port that the server should listen on for incoming UPnP/SSDP "
-                    "discovery requests. Tick the checkbox to override the default "
-                    "UPnP/SSDP port."
-                ),
-                "minimum": 1,
-                "maximum": 65535,
-                "default": 1900,
-                "required": False,
-                "propertyOrder": 30,
-            },
-        },
-    }
-
-
 description = "Automatic server discovery on the local network with UPnP/SSDP"
+schema = SSDPConfig

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from trio import sleep
 from trio_util import RepeatedEvent
 
+from .config import MotionCaptureConfig
 from .frame import MotionCaptureFrame, MotionCaptureFrameItem
 from .mapping import NameRemapping
 
@@ -85,21 +86,15 @@ ensure that UAVs do not receive them faster than a prescribed frequency.
 """
 
 
-async def run(app: "SkybrushServer", configuration):
+async def run(app: "SkybrushServer", configuration: MotionCaptureConfig):
     global limiter
 
-    fps_limit: float | None = configuration.get("frame_rate", 10)
-    if not isinstance(fps_limit, (int, float)) or fps_limit <= 0:
-        fps_limit = None
-    else:
-        fps_limit = float(fps_limit)
+    fps_limit = configuration.frame_rate if configuration.frame_rate > 0 else None
 
     signal = app.import_api("signals").get("motion_capture:frame")
     try:
         limiter = FrameRateLimiter(fps_limit)
-        name_remapping = NameRemapping.from_configuration(
-            configuration.get("mapping", {})
-        )
+        name_remapping = NameRemapping.from_configuration(configuration.mapping)
         async with aclosing(limiter.iter_frames()) as gen:
             async for frame in gen:
                 matched_items: list[MotionCaptureFrameItem] = []

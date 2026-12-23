@@ -26,7 +26,6 @@ from collections.abc import Generator, Iterable
 from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, Any, ContextManager, Protocol
 
-from pydantic import BaseModel, Field
 from trio import sleep
 from trio_util import AsyncBool
 from typing_extensions import TypeVar
@@ -34,6 +33,7 @@ from typing_extensions import TypeVar
 from flockwave.server.ext.base import TypedConfigExtension
 from flockwave.server.model.client import Client
 
+from .config import DEFAULT_COALESCING_DELAY, EventsConfig
 from .dispatcher import Dispatcher
 from .merging import MergingPolicy, keep_latest
 
@@ -45,29 +45,8 @@ if TYPE_CHECKING:
 __all__ = ("EventsConfig", "EventsExtensionAPI", "construct", "description", "schema")
 
 
-DEFAULT_COALESCING_DELAY = 0.1
-"""Default number of seconds to wait after an event was dispatched before
-sending the `EVT-INF` notifications to the subscribers.
-"""
-
 T = TypeVar("T", default=Any)
 """Type variable representing the type of the bodies of events."""
-
-
-class EventsConfig(BaseModel):
-    """Configuration model for the events extension."""
-
-    coalescing_delay: float = Field(
-        default=DEFAULT_COALESCING_DELAY,
-        ge=0,
-        title="Coalescing delay (seconds)",
-        description=(
-            "Number of seconds to wait after an event was dispatched before "
-            "sending it to the subscribed clients. Events of the same type "
-            "that are dispatched within this window are merged according to "
-            "the merging policy of the event type."
-        ),
-    )
 
 
 class EventsExtension(TypedConfigExtension[EventsConfig]):

@@ -12,16 +12,16 @@ from enum import Enum
 from functools import partial
 from json import JSONDecoder
 from logging import Logger
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
 from flockwave.encoders.json import create_json_encoder
 from flockwave.networking import format_socket_address
-from pydantic import BaseModel, Field, WithJsonSchema
 from trio import open_nursery, sleep_forever
 
 from flockwave.server.model import Client, CommunicationChannel
 
+from .config import SocketIOConfig
 from .vendor.socketio_v4 import TrioServer as TrioServerForSocketIOV4
 from .vendor.socketio_v5 import TrioServer as TrioServerForSocketIOV5
 
@@ -135,40 +135,6 @@ class SocketIOProtocol(Enum):
 
     SOCKETIO_V4 = ("socketio-v4", "sio", TrioServerForSocketIOV4, 3)
     SOCKETIO_V5 = ("socketio-v5", "sio5", TrioServerForSocketIOV5, 4)
-
-
-SocketIOProtocolCode = Literal["socketio-v4", "socketio-v5"]
-"""Type of the identifiers of the supported Socket.IO protocols in the
-configuration.
-"""
-
-DEFAULT_PROTOCOLS: tuple[SocketIOProtocolCode, ...] = ("socketio-v4", "socketio-v5")
-"""Socket.IO protocols that are enabled by default."""
-
-
-class SocketIOConfig(BaseModel):
-    """Configuration model for the socketio extension."""
-
-    protocols: Annotated[
-        list[SocketIOProtocolCode],
-        WithJsonSchema(
-            {
-                "type": "array",
-                "format": "checkbox",
-                "uniqueItems": True,
-                "items": {
-                    "type": "string",
-                    "enum": ["socketio-v4", "socketio-v5"],
-                    "options": {"enum_titles": ["Socket.IO v4", "Socket.IO v5"]},
-                },
-            }
-        ),
-    ] = Field(
-        default_factory=lambda: list(DEFAULT_PROTOCOLS),
-        title="Enabled protocols",
-        description="Socket.IO protocol versions that clients may connect with.",
-        json_schema_extra={"default": list(DEFAULT_PROTOCOLS)},
-    )
 
 
 class SocketIOCommunicationHandler:

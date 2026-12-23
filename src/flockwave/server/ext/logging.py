@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from flockwave.logger.formatters import styles
 from pydantic import BaseModel, Field, WithJsonSchema
 
+from flockwave.server.utils.json_schema import enum_json_schema
+
 if TYPE_CHECKING:
     from flockwave.server.app import SkybrushServer
 
@@ -40,13 +42,7 @@ class LoggingConfig(BaseModel):
 
     format: Annotated[
         LogFormat,
-        WithJsonSchema(
-            {
-                "type": "string",
-                "enum": ["tabular", "json"],
-                "options": {"enum_titles": ["Tabular", "JSON"]},
-            }
-        ),
+        WithJsonSchema(enum_json_schema({"tabular": "Tabular", "json": "JSON"})),
     ] = Field(default="tabular", title="Format of the log file")
 
     size: int = Field(

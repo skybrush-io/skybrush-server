@@ -10,7 +10,8 @@ from pytest import fixture
 from trio import open_nursery, sleep
 
 from flockwave.server.ext import ext_manager
-from flockwave.server.ext.events.extension import EventsConfig, EventsExtension
+from flockwave.server.ext.events.config import EventsConfig
+from flockwave.server.ext.events.extension import EventsExtension
 from flockwave.server.model.client import Client
 from flockwave.server.testing import RecordingMessageHub
 

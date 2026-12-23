@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from enum import Enum
-from typing import Any, TypeVar, cast
+from typing import Annotated, Any, TypeVar, cast
 
 from blinker import Signal
+from pydantic import BaseModel, Field, WithJsonSchema
 
 from flockwave.server.tasks.led_lights import LightConfiguration
 from flockwave.server.utils.formatting import (
@@ -14,8 +15,14 @@ from flockwave.server.utils.formatting import (
     format_timestamp_nicely,
     format_uav_ids_nicely,
 )
+from flockwave.server.utils.json_schema import enum_json_schema
 
-__all__ = ("LightConfiguration", "DroneShowConfiguration", "StartMethod")
+__all__ = (
+    "DroneShowConfiguration",
+    "DroneShowExtensionConfig",
+    "LightConfiguration",
+    "StartMethod",
+)
 
 
 class StartMethod(Enum):
@@ -307,3 +314,32 @@ class DroneShowConfiguration:
             # any more, but we keep it for a while as maybe someone uses it
             self.updated.send(self)
             self.updated_v2.send(self, changed=tuple(changed))
+
+
+class DroneShowExtensionConfig(BaseModel):
+    """Configuration model for the show extension."""
+
+    default_start_method: Annotated[
+        StartMethod,
+        WithJsonSchema(
+            enum_json_schema(
+                {method.value: method.describe() for method in StartMethod}
+            )
+        ),
+    ] = Field(default=StartMethod.RC, title="Default start method for shows")
+
+    point_of_no_return_seconds: float = Field(
+        default=-10,
+        title="Point of no return for clock synchronization (seconds)",
+        description=(
+            "The number of seconds elapsed on the show clock that acts as "
+            'a "point of no return" threshold. When the show is authorized '
+            "to start and the show clock runs beyond this time (in seconds), "
+            "the show clock stops following the external timecode. "
+            "Adjusting, stopping or restarting the external timecode does "
+            "not affect the show clock any more, and neither do changes of "
+            "the start time. Deauthorizing the show restores the "
+            "synchronization. Typically you want to set this to a negative "
+            "value."
+        ),
+    )

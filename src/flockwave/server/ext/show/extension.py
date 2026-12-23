@@ -3,10 +3,9 @@ from __future__ import annotations
 from collections.abc import Generator, Sequence
 from contextlib import ExitStack, contextmanager
 from math import inf
-from typing import Annotated, Any
+from typing import Any
 
 from flockwave.concurrency import CancellableTaskGroup
-from pydantic import BaseModel, Field, WithJsonSchema
 from trio import Nursery, TooSlowError, fail_after, open_nursery, sleep_forever
 from trio_util import periodic
 
@@ -19,47 +18,16 @@ from flockwave.server.show import ShowSpecification, SkybrushBinaryShowFile
 from flockwave.server.tasks import wait_for_dict_items, wait_until
 
 from .clock import ClockSynchronizationHandler, ShowClock, ShowEndClock
-from .config import DroneShowConfiguration, LightConfiguration, StartMethod
+from .config import (
+    DroneShowConfiguration,
+    DroneShowExtensionConfig,
+    LightConfiguration,
+    StartMethod,
+)
 from .encoding import ShowEncodingHook, encode_show
 from .logging import ShowUploadLoggingMiddleware
 
 __all__ = ("construct", "dependencies", "description")
-
-
-class DroneShowExtensionConfig(BaseModel):
-    """Configuration model for the show extension."""
-
-    default_start_method: Annotated[
-        StartMethod,
-        WithJsonSchema(
-            {
-                "type": "string",
-                "enum": [StartMethod.RC.value, StartMethod.AUTO.value],
-                "options": {
-                    "enum_titles": [
-                        StartMethod.RC.describe(),
-                        StartMethod.AUTO.describe(),
-                    ],
-                },
-            }
-        ),
-    ] = Field(default=StartMethod.RC, title="Default start method for shows")
-
-    point_of_no_return_seconds: float = Field(
-        default=-10,
-        title="Point of no return for clock synchronization (seconds)",
-        description=(
-            "The number of seconds elapsed on the show clock that acts as "
-            'a "point of no return" threshold. When the show is authorized '
-            "to start and the show clock runs beyond this time (in seconds), "
-            "the show clock stops following the external timecode. "
-            "Adjusting, stopping or restarting the external timecode does "
-            "not affect the show clock any more, and neither do changes of "
-            "the start time. Deauthorizing the show restores the "
-            "synchronization. Typically you want to set this to a negative "
-            "value."
-        ),
-    )
 
 
 class DroneShowExtension(TypedConfigExtension[DroneShowExtensionConfig]):

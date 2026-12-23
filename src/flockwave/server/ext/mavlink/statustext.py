@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING
 
 from trio_util import periodic
 
-from .types import MAVLinkMessage, MAVLinkStatusTextTargetSpecification
+from .config import MAVLinkStatusTextTargetSpecification
+from .types import MAVLinkMessage
 from .utils import (
     flockwave_severity_from_mavlink_severity,
     log_id_for_uav,

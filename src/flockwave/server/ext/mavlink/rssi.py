@@ -1,6 +1,8 @@
 from enum import Enum
 from typing import Any
 
+from flockwave.server.utils.json_schema import enum_json_schema
+
 __all__ = ("RSSIMode", "rtcm_counter_to_rssi")
 
 
@@ -30,20 +32,16 @@ class RSSIMode(Enum):
         Args:
             kwds: additional keys to add to the schema
         """
-        return {
-            "type": "string",
-            "enum": [mode.value for mode in cls],
-            "title": "RSSI mode",
-            "default": cls.RADIO_STATUS.value,
-            "options": {
-                "enum_titles": [
-                    "No RSSI values",
-                    "From RADIO_STATUS messages",
-                    "From RTCM counters (Skybrush only)",
-                ]
+        return enum_json_schema(
+            {
+                cls.NONE.value: "No RSSI values",
+                cls.RADIO_STATUS.value: "From RADIO_STATUS messages",
+                cls.RTCM_COUNTERS.value: "From RTCM counters (Skybrush only)",
             },
+            title="RSSI mode",
+            default=cls.RADIO_STATUS.value,
             **kwds,
-        }
+        )
 
 
 def rtcm_counter_to_rssi(value: int | None) -> int | None:

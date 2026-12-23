@@ -22,8 +22,9 @@ from flockwave.connections import (
 from flockwave.logger import Logger
 from flockwave.protocols.mavlink.introspection import import_dialect
 
+from .config import MAVLinkSigningConfiguration
 from .enums import MAVComponent
-from .signing import MAVLinkSigningConfiguration, SignatureTimestampSynchronizer
+from .signing import SignatureTimestampSynchronizer
 
 if TYPE_CHECKING:
     from flockwave.protocols.mavlink.types import (

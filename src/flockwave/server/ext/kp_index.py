@@ -7,29 +7,30 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import datetime, timedelta, timezone
 from math import ceil, floor
 from time import monotonic
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 import httpx
 from flockwave.gps.vectors import GPSCoordinate
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, WithJsonSchema
 from trio import Lock, TooSlowError, fail_after, sleep_forever
+
+from flockwave.server.utils.json_schema import enum_json_schema
 
 
 class KpIndexConfig(BaseModel):
     """Configuration model for the Kp-index extension."""
 
-    source: Literal["potsdam", "noaa"] = Field(
-        default="potsdam",
-        title="Data source to use",
-        json_schema_extra={
-            "options": {
-                "enum_titles": [
-                    "GFZ German Research Centre for Geosciences, Germany",
-                    "NOAA Space Weather Prediction Center, USA",
-                ]
-            }
-        },
-    )
+    source: Annotated[
+        Literal["potsdam", "noaa"],
+        WithJsonSchema(
+            enum_json_schema(
+                {
+                    "potsdam": "GFZ German Research Centre for Geosciences, Germany",
+                    "noaa": "NOAA Space Weather Prediction Center, USA",
+                }
+            )
+        ),
+    ] = Field(default="potsdam", title="Data source to use")
 
 
 from flockwave.server.model.weather import Weather

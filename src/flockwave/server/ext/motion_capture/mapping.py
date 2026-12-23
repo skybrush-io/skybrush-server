@@ -1,10 +1,15 @@
+from __future__ import annotations
+
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, cast
+from typing import TYPE_CHECKING
 
 from flockwave.server.utils.generic import constant, identity
+
+if TYPE_CHECKING:
+    from .config import NameMappingConfig, NameRemappingRuleConfig
 
 
 class NameRemappingRuleType(Enum):
@@ -45,14 +50,9 @@ class NameRemappingRule:
     _func: Callable[[str], str | None] = field(init=False)
 
     @classmethod
-    def from_configuration(cls, config: dict[str, Any]):
-        """Creates a name remapping rule object from the format used in the
-        configuration of this extension.
-        """
-        return cls(
-            type=NameRemappingRuleType(str(config.get("type", "accept"))),
-            value=str(config.get("value", "")),
-        )
+    def from_configuration(cls, config: NameRemappingRuleConfig):
+        """Creates a name remapping rule object from its configuration."""
+        return cls(type=config.type, value=config.value)
 
     def __post_init__(self):
         if self.type is NameRemappingRuleType.ACCEPT:
@@ -92,18 +92,11 @@ class NameRemapping:
     """The list of rules in the remapping class."""
 
     @classmethod
-    def from_configuration(cls, config: dict[str, Any]):
-        """Creates a name remapping object from the format used in the configuration
-        of this extension.
-        """
-        rules = config.get("rules")
-        if not rules or not hasattr(rules, "__iter__"):
-            rules = ()
-
+    def from_configuration(cls, config: NameMappingConfig):
+        """Creates a name remapping object from its configuration."""
         result = cls()
-        for rule_spec in cast(Iterable[dict[str, Any]], rules):
-            result.add_rule(NameRemappingRule.from_configuration(rule_spec))
-
+        for rule_config in config.rules:
+            result.add_rule(NameRemappingRule.from_configuration(rule_config))
         return result
 
     def __init__(self):

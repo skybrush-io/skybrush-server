@@ -17,7 +17,7 @@ from flockwave.networking import format_socket_address
 from flockwave.server.comm import CommunicationManager
 
 from .channel import create_mavlink_message_channel
-from .signing import MAVLinkSigningConfiguration
+from .config import MAVLinkSigningConfiguration
 from .types import MAVLinkMessageSpecification
 
 __all__ = ("create_communication_manager",)

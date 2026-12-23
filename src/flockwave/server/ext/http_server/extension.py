@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from heapq import heapify, heappush
 from logging import Logger
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from flockwave.ext.manager import ExtensionManager
 from flockwave.networking import can_bind_to_tcp_address, format_socket_address
@@ -26,11 +26,15 @@ from quart import Blueprint, Quart, abort, redirect, request, url_for
 from quart_trio import QuartTrio
 from trio import current_time, sleep
 
-from flockwave.server.ports import suggest_port_number_for_service, use_port
+from flockwave.server.ports import (
+    suggest_port_number_for_service,
+    use_port,
+)
 from flockwave.server.types import Disposer
 from flockwave.server.utils.networking import get_known_apps_for_port
 from flockwave.server.utils.packaging import is_oxidized
 
+from .config import SERVICE, HTTPServerConfig
 from .routing import RoutingMiddleware
 from .types import HTTPServerExtensionAPIDict
 
@@ -41,8 +45,6 @@ __all__ = ("exports", "load", "unload", "schema")
 
 PACKAGE_NAME = __name__.rpartition(".")[0]
 
-SERVICE: str = "http"
-"""Name of the service that we use to derive a default port number."""
 
 ############################################################################
 
@@ -242,14 +244,14 @@ def proposed_index_page(route: str, priority: int = 0):
 ############################################################################
 
 
-def load(app: SkybrushServer, configuration: dict[str, Any]):
+def load(app: SkybrushServer, configuration: HTTPServerConfig):
     """Loads the extension."""
     global exports, ext_manager
 
-    address = (
-        configuration.get("host", "localhost"),
-        configuration.get("port", suggest_port_number_for_service(SERVICE)),
-    )
+    port = configuration.port
+    if port is None:
+        port = suggest_port_number_for_service(SERVICE)
+    address = (configuration.host, port)
     ext_manager = app.extension_manager
 
     exports.update(address=address, asgi_app=create_app())
@@ -265,7 +267,7 @@ def unload(app: SkybrushServer):
     exports.update(address=None, asgi_app=None)
 
 
-async def run(app: SkybrushServer, configuration: dict[str, Any], logger: Logger):
+async def run(app: SkybrushServer, configuration: HTTPServerConfig, logger: Logger):
     global exports
 
     address = exports.get("address")
@@ -283,15 +285,7 @@ async def run(app: SkybrushServer, configuration: dict[str, Any], logger: Logger
     # registering the blueprint because blueprints cannot be registered in Flask
     # after the first request. Increasing the delay gives a chance for the
     # extensions to load before the HTTP server starts responding to requests.
-    maybe_startup_delay = configuration.get("startup_delay")
-    startup_delay = 0.0
-    if maybe_startup_delay is not None:
-        try:
-            startup_delay = float(maybe_startup_delay)
-            if startup_delay < 0:
-                raise ValueError
-        except ValueError:
-            logger.warning(f"Ignoring invalid startup delay: {maybe_startup_delay!r}")
+    startup_delay = configuration.startup_delay
 
     # Don't show info messages by default (unless the app is in debug mode),
     # show warnings and errors only
@@ -303,14 +297,12 @@ async def run(app: SkybrushServer, configuration: dict[str, Any], logger: Logger
     config = HyperConfig()
     config.accesslog = server_log
     config.bind = [f"{host}:{port}"]
-    config.certfile = configuration.get("certfile") or None
+    config.certfile = configuration.certfile or None
     config.errorlog = server_log
-    config.keyfile = configuration.get("keyfile") or None
+    config.keyfile = configuration.keyfile or None
     config.use_reloader = False
 
-    config.websocket_max_message_size = int(
-        configuration.get("websocket_max_message_size", 100 * 1024 * 1024)
-    )
+    config.websocket_max_message_size = configuration.websocket_max_message_size
     logger.debug(
         f"WebSocket maximum message size is set to "
         f"{config.websocket_max_message_size // 1024 // 1024} MB"
@@ -389,56 +381,4 @@ exports: HTTPServerExtensionAPIDict = {
     "proposed_index_page": proposed_index_page,
 }
 
-schema = {
-    "properties": {
-        "host": {
-            "type": "string",
-            "title": "Host",
-            "description": (
-                "IP address of the host that the server should listen on. Use "
-                "an empty string to listen on all interfaces, or 127.0.0.1 to "
-                "listen on localhost only"
-            ),
-            "default": "127.0.0.1",
-            "propertyOrder": 10,
-        },
-        "port": {
-            "type": "integer",
-            "title": "Port",
-            "description": (
-                "Port that the server should listen on. Untick the checkbox to "
-                "let the server derive the port number from its own base port."
-            ),
-            "minimum": 1,
-            "maximum": 65535,
-            "default": suggest_port_number_for_service("http"),
-            "required": False,
-            "propertyOrder": 20,
-        },
-        "certfile": {
-            "type": "string",
-            "title": "Certificate file",
-            "description": (
-                "Full path to the certificate file that the server should use for "
-                "HTTPS connections"
-            ),
-            "required": False,
-        },
-        "keyfile": {
-            "type": "string",
-            "title": "Private key file",
-            "description": "Full path to the private key file corresopnding to the certificate",
-            "required": False,
-        },
-        "websocket_max_message_size": {
-            "type": "integer",
-            "title": "Max WebSocket message size",
-            "description": (
-                "Maximum size of a single WebSocket message in bytes. Used only for "
-                "clients that connect to the server via WebSocket."
-            ),
-            "default": 104857600,
-            "required": False,
-        },
-    }
-}
+schema = HTTPServerConfig

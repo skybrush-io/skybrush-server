@@ -7,14 +7,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import partial
 from math import inf
-from typing import Any, ClassVar
+from typing import Annotated, ClassVar
 
 from blinker import Signal
 from flockwave.gps.distances import haversine
 from flockwave.gps.vectors import GPSCoordinate
 from flockwave.logger import Logger
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from flockwave.server.types import Disposer
+from flockwave.server.utils.json_schema import (
+    FormSchemaModel,
+    omit_model_title_and_description,
+)
 
 
 @dataclass(frozen=True)
@@ -190,36 +195,79 @@ def _validate_location() -> tuple[Location, float]:
         return _fallback_location, -inf
 
 
-def _extract_fallback_location_from_configuration(obj: Any) -> Location:
-    """Handles the `fixed` key of the configuration object and extracts the
-    position and accuracy from it into a Location_ object.
+class FixedLocationConfig(BaseModel):
+    """Configuration of the fixed fallback location of the server."""
+
+    model_config = ConfigDict(json_schema_extra=omit_model_title_and_description)
+
+    position: Annotated[
+        list[float],
+        Field(min_length=2, max_length=3),
+        WithJsonSchema(
+            {
+                "type": "array",
+                "format": "table",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {"type": "number"},
+            }
+        ),
+    ] = Field(
+        title="Position",
+        description=(
+            "Use geodetic coordinates (latitude, longitude, altitude in meters)"
+        ),
+        json_schema_extra={"propertyOrder": 1000},
+    )
+    """Latitude, longitude and the optional altitude above mean sea level, in
+    meters. The configuration form always asks for the altitude.
     """
-    if not isinstance(obj, dict):
+
+    accuracy: Annotated[float, Field(ge=0)] | None = Field(
+        default=None,
+        title="Accuracy",
+        description="Accuracy of the measured coordinates, in meters, if known",
+        json_schema_extra={"default": 1, "propertyOrder": 2000},
+    )
+    """Accuracy of the coordinates, in meters; ``None`` if unknown."""
+
+
+class LocationConfig(FormSchemaModel):
+    """Configuration model for the location extension."""
+
+    fixed: FixedLocationConfig | None = Field(
+        default=None,
+        title="Use fixed location as fallback",
+        description=(
+            "Fixed location that is reported by this extension when no other "
+            "extension provides the server with a more accurate location."
+        ),
+        json_schema_extra={"propertyOrder": 3000},
+    )
+
+
+def _extract_fallback_location_from_configuration(
+    config: FixedLocationConfig | None,
+) -> Location:
+    """Converts the `fixed` key of the configuration object into a Location_
+    object. An unknown accuracy is represented by -1.
+    """
+    if config is None:
         return Location.UNKNOWN
 
-    lat, lon, alt, acc = 0, 0, None, -1
-
-    pos = obj.get("position")
-    if isinstance(pos, (list, tuple)) and len(pos) >= 2:
-        lat = float(pos[0])
-        lon = float(pos[1])
-        if len(pos) > 2:
-            alt = float(pos[2]) if isinstance(pos[2], (int, float)) else None
-
-    acc = obj.get("accuracy")
-    acc = float(acc) if isinstance(acc, (int, float)) else -1
-    if acc < 0:
-        acc = -1
+    lat, lon, *rest = config.position
+    alt = rest[0] if rest else None
+    acc = config.accuracy if config.accuracy is not None else -1
 
     return Location(position=GPSCoordinate(lat, lon, amsl=alt), accuracy=acc)
 
 
-def load(app, configuration: dict[str, Any], log: Logger):
+def load(app, configuration: LocationConfig, log: Logger):
     global _fallback_location, _location_changed_signal, _log
 
     _log = log
     _fallback_location = _extract_fallback_location_from_configuration(
-        configuration.get("fixed")
+        configuration.fixed
     )
     _location_changed_signal = app.import_api("signals").get("location:changed")
 
@@ -241,38 +289,4 @@ exports = {
     "get_location": get_location,
     "provide_location": provide_location,
 }
-schema = {
-    "properties": {
-        "fixed": {
-            "title": "Use fixed location as fallback",
-            "description": (
-                "Fixed location that is reported by this extension when no other "
-                "extension provides the server with a more accurate location."
-            ),
-            "type": "object",
-            "properties": {
-                "position": {
-                    "title": "Position",
-                    "description": "Use geodetic coordinates (latitude, longitude, altitude in meters)",
-                    "minItems": 3,
-                    "maxItems": 3,
-                    "type": "array",
-                    "format": "table",
-                    "items": {"type": "number"},
-                    "propertyOrder": 1000,
-                },
-                "accuracy": {
-                    "title": "Accuracy",
-                    "description": "Accuracy of the measured coordinates, in meters, if known",
-                    "type": "number",
-                    "minValue": 0,
-                    "default": 1,
-                    "propertyOrder": 2000,
-                    "required": False,
-                },
-            },
-            "propertyOrder": 3000,
-            "required": False,
-        },
-    }
-}
+schema = LocationConfig

@@ -5,36 +5,15 @@ from functools import partial
 from logging import Logger
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, Field
 from trio import open_nursery, sleep_forever
 
+from .config import DebugConfig
 from .server import run_debug_port, setup_debugging_server
 
 if TYPE_CHECKING:
     from flockwave.server.app import SkybrushServer
     from flockwave.server.message_hub import MessageHub
     from flockwave.server.model import Client, FlockwaveMessage
-
-
-class DebugConfig(BaseModel):
-    """Configuration model for the debug extension."""
-
-    host: str = Field(
-        default="localhost",
-        title="Host",
-        description=(
-            "Hostname or IP address where the debug port should be opened. "
-            "Ignored if no debug port is configured."
-        ),
-    )
-    port: int = Field(
-        default=0,
-        title="Debug port",
-        description=(
-            "Number of the TCP port to open for debugging purposes. Zero or negative "
-            "numbers disable the debug port."
-        ),
-    )
 
 
 async def handle_debug_command(

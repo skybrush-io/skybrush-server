@@ -20,6 +20,7 @@ from flockwave.server.ports import (
     suggested_port_json_schema,
     use_port,
 )
+from flockwave.server.utils.json_schema import enum_json_schema
 
 if TYPE_CHECKING:
     from flockwave.server.app import SkybrushServer
@@ -81,20 +82,21 @@ class RCUDPConfig(BaseModel):
         description="Number of bytes per channel in each UDP packet",
     )
 
-    endianness: Annotated[Literal["big", "little"], BeforeValidator(_lowercase)] = (
-        Field(
-            default="little",
-            title="Endianness",
-            description="Endianness of each incoming packet",
-            json_schema_extra={
-                "options": {
-                    "enum_titles": [
-                        "Big endian (network byte order, MSB first)",
-                        "Little endian (LSB first)",
-                    ]
+    endianness: Annotated[
+        Literal["big", "little"],
+        BeforeValidator(_lowercase),
+        WithJsonSchema(
+            enum_json_schema(
+                {
+                    "big": "Big endian (network byte order, MSB first)",
+                    "little": "Little endian (LSB first)",
                 }
-            },
-        )
+            )
+        ),
+    ] = Field(
+        default="little",
+        title="Endianness",
+        description="Endianness of each incoming packet",
     )
 
     range: Annotated[

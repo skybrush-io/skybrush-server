@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 __all__ = (
     "Extension",
     "TypedConfigExtension",
+    "TypedConfigUAVExtension",
     "UAVExtension",
 )
 
@@ -153,3 +154,33 @@ class UAVExtension(Extension, Generic[D]):
 
     def on_app_changed(self, old_app, new_app):
         self._update_driver_from_app()
+
+
+class TypedConfigUAVExtension(
+    UAVExtension[D],
+    TypedConfigExtension[TConfig],
+    Generic[D, TConfig],
+):
+    """Base class for extensions that provide support for a specific type of
+    UAVs and declare their configuration with a Pydantic model.
+
+    ``configure()`` and ``configure_driver()`` receive the validated model
+    instead of the raw configuration dictionary.
+    """
+
+    def configure(self, configuration: TConfig) -> None:
+        super().configure(configuration)
+
+    def configure_driver(self, driver: D, configuration: TConfig) -> None:
+        """Configures the driver that will manage the UAVs created by this
+        extension.
+
+        It is assumed that the driver is already set up in ``self.driver``
+        when this function is called, and it is already associated to the
+        server application.
+
+        Args:
+            driver: the driver to configure
+            configuration: the validated configuration of the extension
+        """
+        pass

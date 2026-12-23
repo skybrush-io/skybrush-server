@@ -1,12 +1,21 @@
 from __future__ import annotations
 
-from base64 import b64decode, b64encode
+from base64 import b64decode
 from collections.abc import Callable
-from dataclasses import dataclass
 from re import match, sub
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    WithJsonSchema,
+    field_validator,
+)
 from wrapt import ObjectProxy
+
+from flockwave.server.utils.json_schema import omit_model_title_and_description
 
 from .errors import InvalidSigningKeyError
 
@@ -19,81 +28,103 @@ if TYPE_CHECKING:
 __all__ = ("MAVLinkSigningConfiguration", "SignatureTimestampSynchronizer")
 
 
-@dataclass(frozen=True)
-class MAVLinkSigningConfiguration:
+def parse_signing_key(spec: str | bytes) -> bytes:
+    """Parses a MAVLink signing key.
+
+    Args:
+        spec: the key as raw bytes, or as a hexadecimal or base64-encoded string.
+            Spaces, dashes and colons are ignored in strings.
+
+    Returns:
+        the key as a bytes object of length 32
+
+    Raises:
+        InvalidSigningKeyError: if the key cannot be decoded or it does not
+            have the right length
+    """
+    if isinstance(spec, bytes):
+        key = spec
+    else:
+        stripped = sub("[- :]", "", spec.strip())
+        try:
+            if len(stripped) == 64 and match("^[0-9a-fA-F]*$", stripped):
+                key = bytes.fromhex(stripped)
+            else:
+                key = b64decode(stripped)
+        except Exception:
+            raise InvalidSigningKeyError(
+                f"Signing key {spec!r} is not a valid base64-encoded or "
+                f"hexadecimal string"
+            ) from None
+
+    if len(key) != 32:
+        raise InvalidSigningKeyError(
+            f"MAVLink signing keys must be 32 bytes long, got {len(key)}"
+        )
+
+    return key
+
+
+class MAVLinkSigningConfiguration(BaseModel):
     """Configuration of MAVLink signing on a single MAVLink network."""
 
-    enabled: bool = False
+    model_config = ConfigDict(
+        frozen=True, json_schema_extra=omit_model_title_and_description
+    )
+
+    enabled: bool = Field(
+        default=False,
+        title="Enable MAVLink message signing",
+        json_schema_extra={"format": "checkbox", "propertyOrder": -1000},
+    )
     """Whether signing is enabled in general."""
 
-    key: bytes = b""
-    """Signing key; must be a bytes object of length 32."""
+    key: Annotated[bytes, WithJsonSchema({"type": "string"})] = Field(
+        default=b"",
+        title="Signing key",
+        description=(
+            "The key must be exactly 32 bytes long. It can be provided in "
+            "hexadecimal format or as a base64-encoded string, which is "
+            "identical to the format being used in Mission Planner."
+        ),
+        json_schema_extra={"propertyOrder": -500},
+    )
+    """Signing key; a bytes object of length 32 if signing is enabled, an empty
+    bytes object otherwise.
+    """
 
-    sign_outbound: bool = True
+    sign_outbound: bool = Field(
+        default=True,
+        title="Sign outbound MAVLink messages if signing is enabled",
+        json_schema_extra={"format": "checkbox"},
+    )
     """Whether to sign outbound MAVLink messages."""
 
-    allow_unsigned: bool = False
+    allow_unsigned: bool = Field(
+        default=False,
+        title="Accept unsigned incoming messages",
+        json_schema_extra={"format": "checkbox"},
+    )
     """Whether to accept unsigned incoming MAVLink messages."""
 
     DISABLED: ClassVar[MAVLinkSigningConfiguration]
     """Special instance to denote the case when MAVLink signing is disabled."""
 
+    @field_validator("key", mode="before")
     @classmethod
-    def from_json(cls, obj):
-        """Constructs a MAVLink signing configuration from its JSON
-        representation.
-        """
-        enabled = bool(obj.get("enabled"))
-        sign_outbound = bool(obj.get("sign_outbound", True))
-        allow_unsigned = bool(obj.get("allow_unsigned"))
+    def _parse_key(cls, value: Any, info: ValidationInfo) -> Any:
+        # The key matters only when signing is enabled. An invalid key of a
+        # disabled configuration is replaced with an empty key.
+        if not isinstance(value, str | bytes):
+            return value
 
-        key_spec = str(obj.get("key", ""))
+        if info.data.get("enabled"):
+            return parse_signing_key(value)
 
-        # Check whether key_spec is hexadecimal and has the correct length
-        if isinstance(key_spec, bytes):
-            key = key_spec
-        else:
-            key_spec_stripped = sub("[- :]", "", key_spec.strip())
-            try:
-                if len(key_spec_stripped) == 64 and match(
-                    "^[0-9a-fA-F]*$", key_spec_stripped
-                ):
-                    key = bytes.fromhex(key_spec_stripped)
-                else:
-                    key = b64decode(key_spec_stripped)
-            except Exception:
-                if enabled:
-                    raise InvalidSigningKeyError(
-                        f"Signing key {key_spec!r} is not a valid base64-encoded "
-                        f"or hexadecimal string"
-                    ) from None
-                else:
-                    key = b""
-
-        if len(key) != 32:
-            if enabled:
-                raise InvalidSigningKeyError(
-                    f"MAVLink signing keys must be 32 bytes long, got {len(key)}"
-                )
-            else:
-                key = b""
-
-        return cls(
-            enabled=enabled,
-            key=key,
-            sign_outbound=sign_outbound,
-            allow_unsigned=allow_unsigned,
-        )
-
-    @property
-    def json(self):
-        """Returns the JSON representation of the signing configuration."""
-        return {
-            "enabled": bool(self.enabled),
-            "key": b64encode(self.key).decode("ascii") if self.key else "",
-            "sign_outbound": bool(self.sign_outbound),
-            "allow_unsigned": bool(self.allow_unsigned),
-        }
+        try:
+            return parse_signing_key(value)
+        except InvalidSigningKeyError:
+            return b""
 
 
 MAVLinkSigningConfiguration.DISABLED = MAVLinkSigningConfiguration()

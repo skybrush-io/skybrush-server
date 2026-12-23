@@ -4,20 +4,19 @@ MAVLink protocol.
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from functools import partial
 from typing import TYPE_CHECKING, Any, overload
 
-from flockwave.server.ext.base import UAVExtension
+from flockwave.server.ext.base import TypedConfigUAVExtension
 from flockwave.server.ext.mavlink.fw_upload import FirmwareUpdateTarget
 from flockwave.server.ext.show.time import BinaryTimeAxisConfiguration
 from flockwave.server.ext.show.types import ShowExtensionAPI
 from flockwave.server.ext.signals import SignalsExtensionAPI
 from flockwave.server.model.uav import UAV
 from flockwave.server.registries.errors import RegistryFull
-from flockwave.server.utils import optional_int, overridden
+from flockwave.server.utils import overridden
 
 from .autopilots import (
     PX4,
@@ -28,16 +27,11 @@ from .autopilots import (
     Autopilot,
 )
 from .channel import use_mavlink_message_channel_factory
+from .config import MAVLinkConfig
 from .driver import MAVLinkDriver, MAVLinkUAV
-from .errors import InvalidSigningKeyError
-from .file_upload import (
-    DEFAULT_MAX_FILE_UPLOAD_SIZE,
-    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
-)
 from .led_lights import LEDLightConfigurationSignalDispatcher
 from .network import MAVLinkNetwork
 from .packets import create_rc_override_packet
-from .rssi import RSSIMode
 from .rtk import RTKCorrectionPacketSignalManager
 from .takeoff import ScheduledTakeoffSignalDispatcher
 from .tasks import check_uavs_alive
@@ -45,10 +39,7 @@ from .time import TimeAxisConfigurationSignalDispatcher
 from .types import (
     MAVLinkMessage,
     MAVLinkMessageMatcher,
-    MAVLinkMessageRoutingTable,
     MAVLinkMessageSpecification,
-    MAVLinkNetworkSpecification,
-    MAVLinkStatusTextTargetSpecification,
 )
 
 if TYPE_CHECKING:
@@ -58,18 +49,7 @@ if TYPE_CHECKING:
     from flockwave.server.tasks.led_lights import LightConfiguration
 
 
-CONNECTION_PRESETS = {
-    "default": "udp-listen://:14550?broadcast_port=14555",
-    "apm-sitl": "tcp://localhost:5760",
-}
-"""Dictionary that resolves common connection preset aliases used in
-the configuration file."""
-
-DEFAULT_ROUTING: MAVLinkMessageRoutingTable = {"rtk": (0,), "rc": (0,), "show": (0,)}
-"""Default routing configuration for networks."""
-
-
-class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
+class MAVLinkDronesExtension(TypedConfigUAVExtension[MAVLinkDriver, MAVLinkConfig]):
     """Extension that adds support for drone flocks using the MAVLink
     protocol.
     """
@@ -108,7 +88,9 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
     def _create_driver(self):
         return MAVLinkDriver()
 
-    def configure_driver(self, driver: MAVLinkDriver, configuration):
+    def configure_driver(
+        self, driver: MAVLinkDriver, configuration: MAVLinkConfig
+    ) -> None:
         """Configures the driver that will manage the UAVs created by
         this extension.
 
@@ -116,31 +98,26 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
         when this function is called, and it is already associated to the
         server application.
 
-        Parameters:
+        Args:
             driver: the driver to configure
-            configuration (dict): the configuration dictionary of the
-                extension
+            configuration: the configuration of the extension
         """
         assert self.log is not None
 
-        assume_data_streams_configured = bool(
-            configuration.get("assume_data_streams_configured")
-        )
-        if assume_data_streams_configured:
+        if configuration.assume_data_streams_configured:
             self.log.info("MAVLink data streams are assumed to be configured")
 
-        autopilot_type = str(configuration.get("autopilot_type", "auto")) or "auto"
         autopilot_factory: Callable[[], Autopilot] | None
-        match autopilot_type:
+        match configuration.autopilot_type:
             case "auto":
                 autopilot_factory = None
-            case "arducopter":
-                autopilot_factory = ArduCopter
             case "ardupilot":
                 self.log.warning(
                     'Setting autopilot_type to "ardupilot" is deprecated, assuming "auto"'
                 )
                 autopilot_factory = None
+            case "arducopter":
+                autopilot_factory = ArduCopter
             case "arduplane":
                 autopilot_factory = ArduPlane
             case "ardurover":
@@ -149,67 +126,27 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
                 autopilot_factory = PX4
             case "skybrush":
                 autopilot_factory = ArduCopterWithSkybrush
-            case _:
-                autopilot_factory = None
-                self.log.warning(
-                    f'Unknown flight controller firmware: {autopilot_type}, assuming "auto"'
-                )
         if autopilot_factory is not None:
             self.log.info(f"Flight controller firmware: {autopilot_factory.name}")
 
-        use_bulk_parameter_uploads = bool(
-            configuration.get("use_bulk_parameter_uploads", False)
-        )
-        if use_bulk_parameter_uploads:
+        if configuration.use_bulk_parameter_uploads:
             self.log.info("Using bulk parameter uploads (experimental)")
 
-        max_file_upload_size = configuration.get(
-            "max_file_upload_size", DEFAULT_MAX_FILE_UPLOAD_SIZE
+        driver.assume_data_streams_configured = (
+            configuration.assume_data_streams_configured
         )
-        try:
-            max_file_upload_size = int(max_file_upload_size)
-        except (TypeError, ValueError):
-            max_file_upload_size = -1
-        if max_file_upload_size < 0:
-            self.log.warning(
-                f"Invalid maximum file upload size, using default of "
-                f"{DEFAULT_MAX_FILE_UPLOAD_SIZE} bytes"
-            )
-            max_file_upload_size = DEFAULT_MAX_FILE_UPLOAD_SIZE
-
-        try:
-            max_pending_file_upload_operations = optional_int(
-                configuration.get("max_pending_file_upload_operations")
-            )
-            if max_pending_file_upload_operations is None:
-                max_pending_file_upload_operations = (
-                    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS
-                )
-        except (TypeError, ValueError, OverflowError):
-            max_pending_file_upload_operations = None
-        if (
-            max_pending_file_upload_operations is None
-            or not 1 <= max_pending_file_upload_operations <= 64
-        ):
-            self.log.warning(
-                "Invalid maximum number of pending file upload operations, "
-                "using the default value instead"
-            )
-            max_pending_file_upload_operations = (
-                DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS
-            )
-
-        driver.assume_data_streams_configured = assume_data_streams_configured
         driver.autopilot_factory = autopilot_factory
         driver.broadcast_packet = self._broadcast_packet
         driver.create_device_tree_mutator = self.create_device_tree_mutation_context
         driver.log = self.log
-        driver.mandatory_custom_mode = optional_int(configuration.get("custom_mode"))
-        driver.max_file_upload_size = max_file_upload_size
-        driver.max_pending_file_upload_operations = max_pending_file_upload_operations
+        driver.mandatory_custom_mode = configuration.custom_mode
+        driver.max_file_upload_size = configuration.max_file_upload_size
+        driver.max_pending_file_upload_operations = (
+            configuration.max_pending_file_upload_operations
+        )
         driver.run_in_background = self.run_in_background
         driver.send_packet = self._send_packet
-        driver.use_bulk_parameter_uploads = use_bulk_parameter_uploads
+        driver.use_bulk_parameter_uploads = configuration.use_bulk_parameter_uploads
 
     def exports(self) -> dict[str, Any]:
         return {
@@ -230,13 +167,13 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
         """
         return self._networks.get(network_id)
 
-    async def run(self, app: SkybrushServer, configuration):
-        networks = OrderedDict(
-            (network_id, MAVLinkNetwork.from_specification(spec))
-            for network_id, spec in self._get_network_specifications_from_configuration(
-                configuration
-            ).items()
-        )
+    async def run(self, app: SkybrushServer) -> None:
+        assert self.config is not None
+
+        networks = {
+            network_id: MAVLinkNetwork.from_specification(spec, id=network_id)
+            for network_id, spec in self.config.networks.items()
+        }
 
         # Get a handle to the signals extension that we will need
         signals = app.import_api("signals", SignalsExtensionAPI)
@@ -390,97 +327,6 @@ class MAVLinkDronesExtension(UAVExtension[MAVLinkDriver]):
 
         for network in self._networks.values():
             await network.broadcast_packet(spec, channel)
-
-    def _get_network_specifications_from_configuration(
-        self, configuration
-    ) -> dict[str, MAVLinkNetworkSpecification]:
-        assert self.log is not None
-
-        # Construct the network specifications first
-        if "networks" in configuration:
-            if "connections" in configuration:
-                self.log.warning(
-                    "Move the 'connections' configuration key inside a network; "
-                    + "'connections' ignored when 'networks' is present"
-                )
-            network_specs = configuration["networks"]
-        else:
-            self.log.warning(
-                "The top-level 'connections' key in the configuration of the "
-                "MAVLink extension is deprecated; move it under 'networks.mav' "
-                "to get rid of this warning."
-            )
-            network_specs = {
-                "mav": {"connections": configuration.get("connections", ())}
-            }
-
-        # Filter null values from network_specs; these are used to delete
-        # networks from the default configuration
-        network_specs: dict[str, dict] = {
-            k: v for k, v in network_specs.items() if isinstance(v, dict)
-        }
-
-        # Determine the default ID format from the configuration
-        default_id_format = configuration.get("id_format", None)
-        if not default_id_format:
-            # Add the network ID in front of the system ID if we have multiple
-            # networks, otherwise just use the system ID
-            default_id_format = "{1}:{0}" if len(network_specs) > 1 else "{0}"
-
-        # Create the object holding the defaults for the individual network
-        # configurations
-        MISSING = object()
-        network_spec_defaults = {
-            "id_format": default_id_format,
-            "packet_loss": configuration.get("packet_loss", MISSING),
-            "routing": configuration.get("routing", DEFAULT_ROUTING),
-            "rssi_mode": configuration.get("rssi_mode", RSSIMode.RADIO_STATUS.value),
-            "statustext_targets": configuration.get(
-                "statustext_targets", MAVLinkStatusTextTargetSpecification.DEFAULT.json
-            ),
-            "system_id": configuration.get("system_id", 254),
-        }
-
-        # Apply the defaults to the individual network configurations where a specific
-        # item is missing
-        for spec in network_specs.values():
-            # The web form submits an empty string for an unset override.
-            # Treat it like a missing value so drones still receive unique IDs.
-            if not spec.get("id_format"):
-                spec["id_format"] = default_id_format
-            for key, value in network_spec_defaults.items():
-                if key not in spec and value is not MISSING:
-                    # Clone value if it is mutable as we don't want to have
-                    # any cross-play between different networks if they start
-                    # modifying their configuration
-                    if isinstance(value, list):
-                        value = list(value)
-                    elif isinstance(value, dict):
-                        value = dict(value)
-                    spec[key] = value
-
-            # Resolve common connection aliases
-            if "connections" in spec:
-                spec["connections"] = [
-                    CONNECTION_PRESETS.get(value, value)
-                    for value in spec["connections"]
-                ]
-
-        # Return the network specifications, ordered by ID. This is to ensure
-        # that integer network indices are handed out in a consistent manner.
-        result: OrderedDict[str, MAVLinkNetworkSpecification] = OrderedDict()
-        for key in sorted(network_specs.keys()):
-            try:
-                result[key] = MAVLinkNetworkSpecification.from_json(
-                    network_specs[key], id=key
-                )
-            except InvalidSigningKeyError as ex:
-                self.log.warning(
-                    f"Ignoring network. Cause: {ex}",
-                    extra={"id": key},
-                )
-
-        return result
 
     def _on_rc_channels_changed(self, sender: RCState):
         """Handles the event when the RC channel values changed."""

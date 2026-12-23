@@ -162,12 +162,16 @@ class MAVLinkNetwork:
     """
 
     @classmethod
-    def from_specification(cls, spec: MAVLinkNetworkSpecification):
+    def from_specification(cls, spec: MAVLinkNetworkSpecification, *, id: str):
         """Creates a MAVLink network from its specification, typically found in
         a configuration file.
+
+        Args:
+            spec: the specification of the network
+            id: the ID of the network
         """
         result = cls(
-            spec.id,
+            id,
             system_id=spec.system_id,
             id_formatter=spec.id_format.format,
             packet_loss=spec.packet_loss,

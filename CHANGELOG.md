@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The MAVLink extension now refuses to load with an invalid configuration
+  value instead of replacing it with a default, and the log lists every invalid
+  value.
+
+### Removed
+
+- The MAVLink extension no longer accepts a top-level `connections` key,
+  STATUSTEXT targets given as a list, or routing entries given as a string or as
+  a single number. Not considered a breaking change as the top-level key
+  has been deprecated in May 2023 in version 2.13.0.
+
 ### Fixed
 
 - MAVFTP no longer sends every packet twice on links with a round-trip time above

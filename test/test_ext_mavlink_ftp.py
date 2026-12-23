@@ -18,10 +18,8 @@ from trio.lowlevel import checkpoint
 from flockwave.server.errors import CommandInvocationError
 from flockwave.server.ext.mavlink.driver import MAVLinkDriver, MAVLinkUAV
 from flockwave.server.ext.mavlink.enums import MAVMessageType
-from flockwave.server.ext.mavlink.extension import MAVLinkDronesExtension
 from flockwave.server.ext.mavlink.file_upload import (
     DEFAULT_MAX_FILE_UPLOAD_SIZE,
-    DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS,
 )
 from flockwave.server.ext.mavlink.ftp import (
     _MAVFTP_CLEANUP_TIMEOUT,
@@ -830,58 +828,6 @@ async def test_uav_mavftp_upload_uses_configured_window(
     ftp = MAVFTP.for_uav(uav)
     assert ftp._upload_window_factory().poll() == expected
     await ftp.put(b"test", "/foo.bin")
-
-
-@mark.parametrize(
-    ("value", "expected"),
-    [
-        (None, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
-        (1, 1),
-        (25, 25),
-        (0, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
-        (-1, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
-        (65, DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
-        ("invalid", DEFAULT_MAX_PENDING_FILE_UPLOAD_OPERATIONS),
-    ],
-)
-def test_max_pending_file_upload_operations_configuration(value, expected: int):
-    """Configures the extension with valid, missing and invalid values of
-    `max_pending_file_upload_operations`.
-
-    Tests that valid values reach the driver, and that missing, out-of-range or
-    non-numeric values fall back to the default.
-    """
-    extension = MAVLinkDronesExtension()
-    extension.log = Mock()
-    driver = MAVLinkDriver()
-    extension.configure_driver(driver, {"max_pending_file_upload_operations": value})
-    assert driver.max_pending_file_upload_operations == expected
-
-
-@mark.parametrize("override", [None, "", "uav-{0}"])
-def test_mavlink_network_id_format_from_web_form(override):
-    """Builds network specifications with a missing, empty or explicit `id_format`
-    override, as the web configuration form submits them.
-
-    Tests that a missing or empty override falls back to the extension-wide format
-    and drones still get unique IDs. Other configuration keys must stay intact.
-    """
-    extension = MAVLinkDronesExtension()
-    extension.log = Mock()
-    configuration = {
-        "id_format": "{0:02}",
-        "max_pending_file_upload_operations": 5,
-        "networks": {"mav": {"connections": ["default"]}},
-    }
-    if override is not None:
-        configuration["networks"]["mav"]["id_format"] = override
-    specs = extension._get_network_specifications_from_configuration(configuration)
-    expected_format = override or "{0:02}"
-    assert specs["mav"].id_format == expected_format
-    assert specs["mav"].id_format.format(1, "mav") != specs["mav"].id_format.format(
-        2, "mav"
-    )
-    assert configuration["max_pending_file_upload_operations"] == 5
 
 
 @mark.parametrize("window", [1, 11])

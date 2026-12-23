@@ -27,10 +27,12 @@ class UnknownFlightModeError(MAVLinkExtensionError):
         super().__init__(message)
 
 
-class InvalidSigningKeyError(MAVLinkExtensionError):
-    """Error thrown when there is a problem with a MAVLink signing key."""
+class InvalidSigningKeyError(MAVLinkExtensionError, ValueError):
+    """Error thrown when there is a problem with a MAVLink signing key.
 
-    pass
+    The class also derives from `ValueError`. Pydantic validators that raise it
+    report it as a validation error.
+    """
 
 
 class InvalidSystemIdError(MAVLinkExtensionError):

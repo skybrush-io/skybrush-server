@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Any
 
 __all__ = ("RSSIMode", "rtcm_counter_to_rssi")
 
@@ -8,7 +9,7 @@ class RSSIMode(Enum):
     signal strength indicator) value of its own drones.
     """
 
-    # If you extend this enum, do not forget to update the extension schema
+    # If you extend this enum, do not forget to update json_schema()
 
     NONE = "none"
     """No RSSI value will be derived."""
@@ -20,6 +21,29 @@ class RSSIMode(Enum):
     """The RSSI value will be derived from the RTCM message counters embedded
     in Skybrush-specific status packets. Works with a Skybrush firmware only.
     """
+
+    @classmethod
+    def json_schema(cls, **kwds: Any) -> dict[str, Any]:
+        """Returns the JSON schema of a configuration value that selects an RSSI
+        mode.
+
+        Args:
+            kwds: additional keys to add to the schema
+        """
+        return {
+            "type": "string",
+            "enum": [mode.value for mode in cls],
+            "title": "RSSI mode",
+            "default": cls.RADIO_STATUS.value,
+            "options": {
+                "enum_titles": [
+                    "No RSSI values",
+                    "From RADIO_STATUS messages",
+                    "From RTCM counters (Skybrush only)",
+                ]
+            },
+            **kwds,
+        }
 
 
 def rtcm_counter_to_rssi(value: int | None) -> int | None:

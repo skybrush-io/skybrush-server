@@ -19,6 +19,7 @@ from flockwave.channels import ParserChannel
 from flockwave.connections import serve_unix
 from flockwave.encoders.json import create_json_encoder
 from flockwave.parsers.json import create_json_parser
+from pydantic import BaseModel, Field
 from trio import CapacityLimiter, Lock, SocketStream, aclose_forcefully, open_nursery
 
 from flockwave.server.model import Client, CommunicationChannel
@@ -33,6 +34,25 @@ log: Logger | None = None
 path: str | None = None
 
 T = TypeVar("T")
+
+
+class UnixDomainSocketConfig(BaseModel):
+    """Configuration model for the unix extension."""
+
+    path: str = Field(
+        default=str(Path(gettempdir()) / "skybrushd.sock"),
+        title="Socket path",
+        description="Path of the Unix domain socket to listen on.",
+    )
+
+    pool_size: int = Field(
+        default=1000,
+        ge=1,
+        title="Message handler pool size",
+        description=(
+            "Maximum number of incoming messages that are handled at the same time."
+        ),
+    )
 
 
 class ClientWithStream(Protocol):
@@ -177,10 +197,12 @@ async def handle_message(message, client, *, limit: CapacityLimiter) -> None:
 ############################################################################
 
 
-async def run(app: SkybrushServer, configuration, logger: Logger):
+async def run(
+    app: SkybrushServer, configuration: UnixDomainSocketConfig, logger: Logger
+):
     """Background task that is active while the extension is loaded."""
-    path = configuration.get("path", str(Path(gettempdir()) / "skybrushd.sock"))
-    pool_size = configuration.get("pool_size", 1000)
+    path = configuration.path
+    pool_size = configuration.pool_size
 
     with ExitStack() as stack:
         stack.enter_context(overridden(globals(), app=app, log=logger, path=path))
@@ -196,3 +218,6 @@ async def run(app: SkybrushServer, configuration, logger: Logger):
         handler = partial(handle_connection_safely, limit=limit)
 
         await serve_unix(handler, path)
+
+
+schema = UnixDomainSocketConfig

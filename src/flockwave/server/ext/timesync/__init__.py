@@ -2,6 +2,7 @@
 real-world wall clock time based on timestamps reported by other extensions.
 """
 
+from .config import TimeSyncConfig
 from .extension import (
     TimeSource,
     TimeSyncExtension,
@@ -9,7 +10,6 @@ from .extension import (
     TimeSyncSnapshot,
     TimeSyncState,
 )
-from .schema import schema
 
 __all__ = (
     "TimeSource",
@@ -23,3 +23,4 @@ __all__ = (
 
 construct = TimeSyncExtension
 description = "Wall clock synchronization state tracker for other extensions"
+schema = TimeSyncConfig

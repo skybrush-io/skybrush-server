@@ -5,6 +5,7 @@ on the maximum duration of a connection.
 from contextlib import ExitStack
 from weakref import WeakKeyDictionary
 
+from pydantic import BaseModel, Field
 from trio import current_time, sleep
 from trio_util import periodic
 
@@ -119,10 +120,44 @@ def on_client_removed(sender, client):
         pass
 
 
-async def run(app, configuration, logger):
-    auth_deadline = float(configuration.get("auth_deadline", 0))
-    max_clients = int(configuration.get("max_clients", 0))
-    max_duration = float(configuration.get("max_duration", 0))
+class ConnectionLimitsConfig(BaseModel):
+    """Configuration model for the connection_limits extension."""
+
+    max_clients: int = Field(
+        default=0,
+        ge=0,
+        title="Maximum number of clients",
+        description=(
+            "Maximum number of clients that may be connected at the same time. "
+            "Zero means no limit."
+        ),
+    )
+
+    max_duration: float = Field(
+        default=0,
+        ge=0,
+        title="Maximum connection duration (seconds)",
+        description=(
+            "Maximum number of seconds that a single client may stay connected. "
+            "Zero means no limit."
+        ),
+    )
+
+    auth_deadline: float = Field(
+        default=0,
+        ge=0,
+        title="Authentication deadline (seconds)",
+        description=(
+            "Number of seconds after connecting within which clients must "
+            "authenticate. Zero means no deadline."
+        ),
+    )
+
+
+async def run(app, configuration: ConnectionLimitsConfig, logger):
+    auth_deadline = configuration.auth_deadline
+    max_clients = configuration.max_clients
+    max_duration = configuration.max_duration
 
     if max_clients > 0:
         logger.warn(f"Allowing {max_clients} concurrent client connection(s)")
@@ -159,3 +194,6 @@ async def run(app, configuration, logger):
                 disconnect_clients_if_needed()
             except Exception as ex:
                 logger.exception(ex)
+
+
+schema = ConnectionLimitsConfig

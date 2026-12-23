@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pydantic import BaseModel, Field
 from quart import render_template, url_for
 
 from flockwave.server.ext.http_server import HTTPServerExtensionAPI
@@ -50,11 +51,30 @@ front_page_links: list[FrontPageLink] = []
 """The list of currently registered front page links."""
 
 
-def load(app, configuration):
+class FrontendConfig(BaseModel):
+    """Configuration model for the frontend extension."""
+
+    path: str = Field(
+        default="",
+        title="Static files folder",
+        description=(
+            "Folder containing a custom frontend with an index.html file. Leave "
+            "it empty to serve the built-in index page."
+        ),
+    )
+
+    route: str = Field(
+        default="/app",
+        title="Route",
+        description="URL path where the frontend is served.",
+    )
+
+
+def load(app, configuration: FrontendConfig):
     """Loads the extension."""
-    static_folder_from_config = configuration.get("path")
+    static_folder_from_config = configuration.path
     has_static_folder_in_config = bool(static_folder_from_config)
-    route = configuration.get("route", "/app")
+    route = configuration.route
 
     if has_static_folder_in_config:
         static_folder = str(Path(static_folder_from_config).resolve())
@@ -115,4 +135,4 @@ def use_link_on_front_page(
 dependencies = ("http_server",)
 description = "Simple frontend index page served over HTTP"
 exports = {"use_link_on_front_page": use_link_on_front_page}
-schema = {}
+schema = FrontendConfig

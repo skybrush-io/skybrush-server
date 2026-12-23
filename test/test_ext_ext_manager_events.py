@@ -10,7 +10,7 @@ from pytest import fixture
 from trio import open_nursery, sleep
 
 from flockwave.server.ext import ext_manager
-from flockwave.server.ext.events.extension import EventsExtension
+from flockwave.server.ext.events.extension import EventsConfig, EventsExtension
 from flockwave.server.model.client import Client
 from flockwave.server.testing import RecordingMessageHub
 
@@ -48,7 +48,7 @@ async def events(
         message_hub=hub,
     )
     async with open_nursery() as nursery:
-        nursery.start_soon(events.run, app, {}, getLogger(__name__))
+        nursery.start_soon(events.run, app, EventsConfig(), getLogger(__name__))
         nursery.start_soon(ext_manager.run, app, {}, getLogger(__name__))
         await sleep(0)
         yield events

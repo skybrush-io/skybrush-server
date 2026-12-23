@@ -4,7 +4,8 @@ server.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Annotated, Any
 
 from jwt import decode
 from jwt.exceptions import (
@@ -14,6 +15,7 @@ from jwt.exceptions import (
     InvalidIssuerError,
     InvalidTokenError,
 )
+from pydantic import BaseModel, BeforeValidator, Field, WithJsonSchema
 from trio import sleep_forever
 
 from flockwave.server.ext.auth import AuthenticationExtensionAPI
@@ -32,8 +34,8 @@ class JWTAuthentication(AuthenticationMethod):
         self,
         algorithms: list[str],
         secret: str,
-        issuer: str | None = None,
-        audience: str | None = None,
+        issuer: str | Sequence[str] | None = None,
+        audience: str | Sequence[str] | None = None,
     ):
         """Constructor.
 
@@ -41,11 +43,12 @@ class JWTAuthentication(AuthenticationMethod):
             secret: the shared secret to use with HMAC-SHA based algorithms.
             algorithms: the list of JWT algorithms that will be accepted. Must
                 be specified explicitly.
-            issuer: the issuer that we expect in valid JWT tokens. `None` means
-                that no validation will be performed on the issuer of the token
-            audience: the audience that we expect in valid JWT tokens. `None`
-                means that no validation will be performed on the audience of
-                the token. You may specify multiple audiences in a list.
+            issuer: the issuer that we expect in valid JWT tokens. You may
+                specify multiple issuers in a list. `None` means that no
+                validation will be performed on the issuer of the token
+            audience: the audience that we expect in valid JWT tokens. You may
+                specify multiple audiences in a list. `None` means that only
+                tokens without an audience are accepted.
         """
         self._algorithms = algorithms
         self._audience = audience
@@ -89,19 +92,67 @@ class JWTAuthentication(AuthenticationMethod):
         return AuthenticationResult.success(username)
 
 
-async def run(app: SkybrushServer, configuration):
-    secret = configuration.get("secret")
-    if secret is None:
-        raise ValueError("JWT shared secret must be specified")
+def _to_optional_string_list(value: Any) -> Any:
+    """Wraps a single string into a list and turns an empty list into ``None``.
+    Other values are left intact.
+    """
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list) and not value:
+        return None
+    return value
 
+
+_OptionalStringList = Annotated[
+    list[str] | None,
+    BeforeValidator(_to_optional_string_list),
+    WithJsonSchema({"type": "array", "format": "table", "items": {"type": "string"}}),
+]
+"""Type of a configuration value that accepts a string, a list of strings or
+``None``. Empty lists mean the same as ``None``.
+"""
+
+
+class JWTAuthenticationConfig(BaseModel):
+    """Configuration model for the auth_jwt extension."""
+
+    secret: str = Field(
+        title="Shared secret",
+        description="Shared secret of the HMAC-SHA256 signatures of the tokens.",
+        json_schema_extra={"format": "password"},
+    )
+
+    issuer: _OptionalStringList = Field(
+        default=None,
+        title="Accepted issuers",
+        description=(
+            "Issuers that the tokens must come from. Leave it empty to accept "
+            "any issuer."
+        ),
+        json_schema_extra={"required": False, "default": []},
+    )
+
+    audience: _OptionalStringList = Field(
+        default=None,
+        title="Accepted audiences",
+        description=(
+            "Audiences that the tokens must be issued for. Leave it empty to "
+            "accept tokens without an audience only."
+        ),
+        json_schema_extra={"required": False, "default": []},
+    )
+
+
+async def run(app: SkybrushServer, configuration: JWTAuthenticationConfig):
     auth = JWTAuthentication(
         ["HS256"],
-        secret,
-        audience=configuration.get("audience"),
-        issuer=configuration.get("issuer"),
+        configuration.secret,
+        audience=configuration.audience,
+        issuer=configuration.issuer,
     )
     with app.import_api("auth", AuthenticationExtensionAPI).use(auth):
         await sleep_forever()
 
 
 dependencies = ("auth",)
+schema = JWTAuthenticationConfig

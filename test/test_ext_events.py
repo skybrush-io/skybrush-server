@@ -11,7 +11,7 @@ from pytest import fixture, raises
 from trio import open_nursery, sleep
 
 from flockwave.server.ext.events import keep_all, keep_first
-from flockwave.server.ext.events.extension import EventsExtension
+from flockwave.server.ext.events.extension import EventsConfig, EventsExtension
 from flockwave.server.model.client import Client
 from flockwave.server.testing import RecordingMessageHub
 
@@ -36,7 +36,7 @@ async def ext(
     ext = EventsExtension()
     app = SimpleNamespace(client_registry=registry, message_hub=hub)
     async with open_nursery() as nursery:
-        nursery.start_soon(ext.run, app, {}, getLogger(__name__))
+        nursery.start_soon(ext.run, app, EventsConfig(), getLogger(__name__))
         await sleep(0)
         yield ext
         nursery.cancel_scope.cancel()
@@ -173,7 +173,7 @@ async def test_coalescing_delay_is_configurable(
     ext.subscribe(alice, "show:config")
 
     async with open_nursery() as nursery:
-        nursery.start_soon(ext.run, app, {"coalescing_delay": 5}, getLogger())
+        nursery.start_soon(ext.run, app, EventsConfig(coalescing_delay=5), getLogger())
         with ext._use("show:config") as dispatcher:
             dispatcher.dispatch()
             await sleep(4)

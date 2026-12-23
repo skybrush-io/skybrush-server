@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
 from flockwave.channels import ParserChannel
 from flockwave.encoders.json import create_json_encoder
 from flockwave.parsers.json import create_json_parser
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from trio import (
     CapacityLimiter,
     ClosedResourceError,
@@ -50,6 +51,33 @@ path = None
 
 
 T = TypeVar("T")
+
+
+class FDConfig(BaseModel):
+    """Configuration model for the fd extension."""
+
+    model_config = ConfigDict(validate_by_name=True)
+
+    in_: int = Field(
+        default=0,
+        ge=0,
+        alias="in",
+        title="Input file descriptor",
+        description="File descriptor that the server reads incoming messages from.",
+    )
+
+    out: int = Field(
+        default=1,
+        ge=0,
+        title="Output file descriptor",
+        description="File descriptor that the server writes outgoing messages to.",
+    )
+
+    @model_validator(mode="after")
+    def _check_file_descriptors_differ(self) -> FDConfig:
+        if self.in_ == self.out:
+            raise ValueError("The input and output file descriptors must differ")
+        return self
 
 
 class AsyncWritable(Protocol):
@@ -152,13 +180,10 @@ async def handle_message(
 ############################################################################
 
 
-async def run(app: SkybrushServer, configuration: dict[str, Any], logger: Logger):
+async def run(app: SkybrushServer, configuration: FDConfig, logger: Logger):
     """Background task that is active while the extension is loaded."""
-    in_fd = int(configuration.get("in", 0))
-    out_fd = int(configuration.get("out", 1))
-
-    if in_fd == out_fd:
-        raise ValueError("file descriptors must be different")
+    in_fd = configuration.in_
+    out_fd = configuration.out
 
     client_id = f"fd:{in_fd},{out_fd}"
 
@@ -172,3 +197,6 @@ async def run(app: SkybrushServer, configuration: dict[str, Any], logger: Logger
         handler = partial(handle_message, client=client, limit=limit)
 
         await cast(FDChannel, client.channel).serve(handler)
+
+
+schema = FDConfig

@@ -26,11 +26,12 @@ from collections.abc import Generator, Iterable
 from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, Any, ContextManager, Protocol
 
+from pydantic import BaseModel, Field
 from trio import sleep
 from trio_util import AsyncBool
 from typing_extensions import TypeVar
 
-from flockwave.server.ext.base import Extension
+from flockwave.server.ext.base import TypedConfigExtension
 from flockwave.server.model.client import Client
 
 from .dispatcher import Dispatcher
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
     from flockwave.server.model.messages import FlockwaveMessage, FlockwaveResponse
     from flockwave.server.registries import ClientRegistry
 
-__all__ = ("EventsExtensionAPI", "construct", "description", "schema")
+__all__ = ("EventsConfig", "EventsExtensionAPI", "construct", "description", "schema")
 
 
 DEFAULT_COALESCING_DELAY = 0.1
@@ -53,7 +54,23 @@ T = TypeVar("T", default=Any)
 """Type variable representing the type of the bodies of events."""
 
 
-class EventsExtension(Extension):
+class EventsConfig(BaseModel):
+    """Configuration model for the events extension."""
+
+    coalescing_delay: float = Field(
+        default=DEFAULT_COALESCING_DELAY,
+        ge=0,
+        title="Coalescing delay (seconds)",
+        description=(
+            "Number of seconds to wait after an event was dispatched before "
+            "sending it to the subscribed clients. Events of the same type "
+            "that are dispatched within this window are merged according to "
+            "the merging policy of the event type."
+        ),
+    )
+
+
+class EventsExtension(TypedConfigExtension[EventsConfig]):
     """Extension that allows clients to subscribe to server-side events by type
     and receive `EVT-INF` notifications when these events occur.
 
@@ -122,10 +139,8 @@ class EventsExtension(Extension):
             type for type, clients in self._subscribers.items() if client in clients
         )
 
-    async def run(self, app, configuration, logger):
-        self.coalescing_delay = float(
-            configuration.get("coalescing_delay", DEFAULT_COALESCING_DELAY)
-        )
+    async def run(self, app, configuration: EventsConfig, logger):
+        self.coalescing_delay = configuration.coalescing_delay
 
         handlers = {
             "EVT-SUB": self.handle_EVT_SUB,
@@ -307,20 +322,5 @@ def _validate_type(type: Any) -> None:
 
 construct = EventsExtension
 description = "Subscription to server-side events for clients"
-schema = {
-    "properties": {
-        "coalescing_delay": {
-            "type": "number",
-            "title": "Coalescing delay (seconds)",
-            "description": (
-                "Number of seconds to wait after an event was dispatched before "
-                "sending it to the subscribed clients. Events of the same type "
-                "that are dispatched within this window are merged according to "
-                "the merging policy of the event type."
-            ),
-            "minimum": 0,
-            "default": DEFAULT_COALESCING_DELAY,
-        }
-    }
-}
+schema = EventsConfig
 tags = ("system",)

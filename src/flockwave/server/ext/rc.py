@@ -10,6 +10,9 @@ from collections.abc import Sequence
 from logging import Logger
 from typing import Any, ClassVar, Protocol, overload
 
+from pydantic import BaseModel
+from pydantic.json_schema import SkipJsonSchema
+
 rc_changed_signal: Any = None
 """Signal that this extension emits in order to notify subscribers about the
 new channel values.
@@ -153,7 +156,16 @@ rc = RCState()
 """Singleton instance of RCState"""
 
 
-def load(app, configuration, log):
+class RCConfig(BaseModel):
+    """Configuration model for the rc extension."""
+
+    debug: SkipJsonSchema[bool] = False
+    """Whether to print the RC channel values whenever they change. This is a
+    developer aid that the configuration form does not show.
+    """
+
+
+def load(app, configuration: RCConfig, log):
     global rc_changed_signal, debug, logger
 
     logger = log
@@ -161,7 +173,7 @@ def load(app, configuration, log):
     signals = app.import_api("signals")
     rc_changed_signal = signals.get("rc:changed")
 
-    debug = bool(configuration.get("debug"))
+    debug = configuration.debug
     if debug:
         rc_changed_signal.connect(print_debug_info)
 
@@ -219,5 +231,5 @@ class RCExtensionAPI(Protocol):
 dependencies = ("signals",)
 description = "RC transmitter support"
 exports = {"create_state": create_state, "notify": notify, "notify_lost": notify_lost}
-schema = {}
+schema = RCConfig
 tags = "experimental"

@@ -11,6 +11,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, Field
 from trio import sleep_forever
 
 from flockwave.server.ext.clocks import ClocksExtensionAPI
@@ -22,6 +23,17 @@ if TYPE_CHECKING:
     from flockwave.server.app import SkybrushServer
 
 __all__ = ()
+
+
+class VirtualClocksConfig(BaseModel):
+    """Configuration model for the virtual_clocks extension."""
+
+    ids: list[str] = Field(
+        default_factory=list,
+        title="Clock IDs",
+        description="IDs of the virtual clocks to register in the server.",
+        json_schema_extra={"format": "table", "default": []},
+    )
 
 
 class VirtualClock(ClockBase):
@@ -44,13 +56,14 @@ class VirtualClock(ClockBase):
         return 10
 
 
-async def run(app: SkybrushServer, configuration, logger: Logger):
+async def run(app: SkybrushServer, configuration: VirtualClocksConfig, logger: Logger):
     """Runs the main task of the extension."""
     clocks = app.import_api("clocks", ClocksExtensionAPI)
     with ExitStack() as stack:
-        for clock_id in configuration.get("ids", []):
+        for clock_id in configuration.ids:
             stack.enter_context(clocks.use_clock(VirtualClock(id=clock_id)))
         await sleep_forever()
 
 
 dependencies = ("clocks",)
+schema = VirtualClocksConfig

@@ -132,6 +132,10 @@ def strip_prefix(prefix: str) -> Callable[[str], str]:
 
 
 def strip_suffix(suffix: str) -> Callable[[str], str]:
+    # value[:-0] would be an empty string
+    if not suffix:
+        return identity
+
     length = len(suffix)
 
     def func(value: str) -> str:

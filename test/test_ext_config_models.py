@@ -7,6 +7,8 @@ from flockwave.ext.utils import get_json_schema_from_pydantic_model
 from pydantic import BaseModel, ValidationError
 from pytest import mark, raises
 
+import flockwave.server.ports as ports
+from flockwave.server.ext.audit_log import AuditLogConfig
 from flockwave.server.ext.auth_jwt import JWTAuthenticationConfig
 from flockwave.server.ext.auto_shutdown import AutoShutdownConfig
 from flockwave.server.ext.connection_limits import ConnectionLimitsConfig
@@ -16,17 +18,25 @@ from flockwave.server.ext.events.extension import (
 )
 from flockwave.server.ext.fd import FDConfig
 from flockwave.server.ext.frontend.extension import FrontendConfig
+from flockwave.server.ext.logging import LoggingConfig
 from flockwave.server.ext.rc import RCConfig
+from flockwave.server.ext.rc_udp import RCUDPConfig
+from flockwave.server.ext.show.config import StartMethod
+from flockwave.server.ext.show.extension import DroneShowExtensionConfig
+from flockwave.server.ext.socketio.extension import SocketIOConfig
+from flockwave.server.ext.tcp import TCPConfig
 from flockwave.server.ext.timesync.config import TimeSyncConfig
 from flockwave.server.ext.timesync.constants import (
     DEFAULT_OFFSET_LOG_THRESHOLD,
     DEFAULT_SOURCE_EXPIRY_THRESHOLD,
     DEFAULT_SYNC_THRESHOLD,
 )
+from flockwave.server.ext.udp import UDPConfig
 from flockwave.server.ext.unix import UnixDomainSocketConfig
 from flockwave.server.ext.virtual_clocks import VirtualClocksConfig
 
 PYDANTIC_EXTENSIONS = (
+    "audit_log",
     "auth",
     "auth_jwt",
     "auto_shutdown",
@@ -40,9 +50,15 @@ PYDANTIC_EXTENSIONS = (
     "insomnia",
     "kp_index",
     "location_from_uavs",
+    "logging",
     "mavlink",
     "rc",
+    "rc_udp",
+    "show",
+    "socketio",
+    "tcp",
     "timesync",
+    "udp",
     "unix",
     "virtual_clocks",
 )
@@ -101,6 +117,32 @@ def test_schema_is_pydantic_model_and_inline(name: str):
         (VirtualClocksConfig, {"ids": []}),
         (RCConfig, {"debug": False}),
         (FrontendConfig, {"path": "", "route": "/app"}),
+        (AuditLogConfig, {"max_age": 365}),
+        (
+            DroneShowExtensionConfig,
+            {
+                "default_start_method": StartMethod.RC,
+                "point_of_no_return_seconds": -10,
+            },
+        ),
+        (
+            LoggingConfig,
+            {"folder": "", "format": "tabular", "size": 1000000, "keep": 7},
+        ),
+        (TCPConfig, {"host": "", "port": None, "pool_size": 1000}),
+        (UDPConfig, {"host": "", "port": None, "pool_size": 1000}),
+        (SocketIOConfig, {"protocols": ["socketio-v4", "socketio-v5"]}),
+        (
+            RCUDPConfig,
+            {
+                "host": "127.0.0.1",
+                "port": None,
+                "bytes_per_channel": 2,
+                "endianness": "little",
+                "range": None,
+                "timeout": 1,
+            },
+        ),
     ],
 )
 def test_defaults_match_previous_behaviour(
@@ -138,6 +180,21 @@ def test_unix_socket_default_path():
         (UnixDomainSocketConfig, {"pool_size": 0}),
         (FDConfig, {"in": -1}),
         (VirtualClocksConfig, {"ids": "clock"}),
+        (AuditLogConfig, {"max_age": -1}),
+        (DroneShowExtensionConfig, {"default_start_method": "manual"}),
+        (DroneShowExtensionConfig, {"point_of_no_return_seconds": "soon"}),
+        (LoggingConfig, {"format": "xml"}),
+        (LoggingConfig, {"size": -1}),
+        (LoggingConfig, {"keep": -1}),
+        (TCPConfig, {"port": 0}),
+        (TCPConfig, {"port": 65536}),
+        (UDPConfig, {"pool_size": 0}),
+        (SocketIOConfig, {"protocols": ["socketio-v3"]}),
+        (SocketIOConfig, {"protocols": "socketio-v4"}),
+        (RCUDPConfig, {"bytesPerChannel": 3}),
+        (RCUDPConfig, {"endianness": "middle"}),
+        (RCUDPConfig, {"range": [0, 1, 2]}),
+        (RCUDPConfig, {"timeout": -1}),
     ],
 )
 def test_invalid_values_are_rejected(
@@ -216,3 +273,85 @@ def test_jwt_issuer_and_audience(value: Any, expected: list[str] | None):
 
     assert config.issuer == expected
     assert config.audience == expected
+
+
+@mark.parametrize(
+    ("model", "service"),
+    [(TCPConfig, "tcp"), (UDPConfig, "udp"), (RCUDPConfig, "rcin")],
+)
+def test_port_default_follows_base_port(
+    model: type[BaseModel], service: str, monkeypatch
+):
+    """Generates the JSON schema of an extension with an optional port, with
+    two different base ports.
+
+    Tests that the form offers the port derived from the base port in effect
+    when the schema is generated, that generating the schema leaves the base
+    port modifiable, and that the field stays optional and keeps its position
+    in the form.
+    """
+    monkeypatch.setattr(ports, "BASE_PORT", 5000)
+    monkeypatch.setattr(ports, "_BASE_PORT_USED", False)
+
+    port = model.model_json_schema()["properties"]["port"]
+    assert port["default"] == ports.suggest_port_number_for_service(
+        service, base_port=5000
+    )
+    assert port["required"] is False
+    assert port["propertyOrder"] == 20
+    assert not ports._BASE_PORT_USED
+
+    ports.set_base_port(6000)
+    port = model.model_json_schema()["properties"]["port"]
+    assert port["default"] == ports.suggest_port_number_for_service(
+        service, base_port=6000
+    )
+
+
+def test_logging_accepts_console_formats():
+    """Validates logging configurations with formats that the configuration form
+    does not offer.
+
+    Tests that every formatter style is accepted, and the form offers the
+    tabular and JSON formats only.
+    """
+    for format in ("fancy", "colorful", "plain", "symbolic"):
+        assert LoggingConfig.model_validate({"format": format}).format == format
+
+    schema = LoggingConfig.model_json_schema()
+    assert schema["properties"]["format"]["enum"] == ["tabular", "json"]
+
+
+def test_rc_udp_aliases_and_normalization():
+    """Validates an rc_udp configuration that uses the camelCase key of the
+    channel width, an uppercase endianness and a channel range.
+
+    Tests that the values are parsed, the endianness is converted to lowercase,
+    and the schema keeps the camelCase key and the range without a default.
+    """
+    config = RCUDPConfig.model_validate(
+        {"bytesPerChannel": 1, "endianness": "BIG", "range": [1000, 2000]}
+    )
+
+    assert config.bytes_per_channel == 1
+    assert config.endianness == "big"
+    assert config.range == (1000, 2000)
+
+    properties = RCUDPConfig.model_json_schema()["properties"]
+    assert "bytesPerChannel" in properties
+    assert "default" not in properties["range"]
+    assert properties["range"]["required"] is False
+    assert "enum" not in properties["bytesPerChannel"]
+
+
+def test_show_point_of_no_return_keeps_fractions():
+    """Validates a show configuration with a fractional point of no return.
+
+    Tests that the value is not truncated to an integer.
+    """
+    config = DroneShowExtensionConfig.model_validate(
+        {"default_start_method": "auto", "point_of_no_return_seconds": -10.5}
+    )
+
+    assert config.default_start_method is StartMethod.AUTO
+    assert config.point_of_no_return_seconds == -10.5

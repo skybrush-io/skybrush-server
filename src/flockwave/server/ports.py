@@ -2,14 +2,20 @@
 and related applications.
 """
 
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from types import MappingProxyType
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from deprecated import deprecated
+from pydantic import Field, WithJsonSchema
 
-__all__ = ("get_base_port", "suggest_port_number_for_service")
+__all__ = (
+    "OptionalPort",
+    "get_base_port",
+    "suggest_port_number_for_service",
+    "suggested_port_json_schema",
+)
 
 
 PortSpec = tuple[Literal["relative", "absolute"], int]
@@ -148,3 +154,42 @@ def use_port(service: str, port: int) -> Generator[None, None, None]:
         yield
     finally:
         _registered_ports.pop(service, None)
+
+
+OptionalPort = Annotated[
+    Annotated[int, Field(ge=1, le=65535)] | None,
+    WithJsonSchema({"type": "integer", "minimum": 1, "maximum": 65535}),
+]
+"""Type of a port number in an extension configuration. ``None`` means that the
+extension uses the port suggested by `suggest_port_number_for_service()`.
+
+Combine it with `suggested_port_json_schema()` to show the suggested port in
+the configuration form.
+"""
+
+
+def suggested_port_json_schema(
+    service: str, **extra: Any
+) -> Callable[[dict[str, Any]], None]:
+    """Returns a function that adds the suggested port of a service to the JSON
+    schema of an `OptionalPort` field.
+
+    Use the result as the ``json_schema_extra`` argument of the field. The
+    configuration form shows the field as optional, with the suggested port as
+    its default value. The suggestion is derived from the base port in effect
+    when the schema is generated, not when the module is imported.
+
+    Args:
+        service: the name of the service in `SERVICE_MAP`
+        extra: additional keys to add to the schema, e.g., ``propertyOrder``
+    """
+
+    def update_schema(schema: dict[str, Any]) -> None:
+        schema.update(extra)
+        # Passing the base port explicitly leaves the base port modifiable
+        schema["default"] = suggest_port_number_for_service(
+            service, base_port=get_base_port()
+        )
+        schema["required"] = False
+
+    return update_schema

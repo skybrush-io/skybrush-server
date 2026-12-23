@@ -6,14 +6,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from logging import Logger
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from flockwave.connections import create_connection
 from flockwave.connections.socket import UDPListenerConnection
 from flockwave.networking import format_socket_address
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, WithJsonSchema
 from trio import TooSlowError, fail_after
 
-from flockwave.server.ports import suggest_port_number_for_service, use_port
+from flockwave.server.ports import (
+    OptionalPort,
+    suggest_port_number_for_service,
+    suggested_port_json_schema,
+    use_port,
+)
 
 if TYPE_CHECKING:
     from flockwave.server.app import SkybrushServer
@@ -27,27 +33,117 @@ SERVICE: str = "rcin"
 """Name of the service that we use to derive a default port number."""
 
 
-async def run(app: SkybrushServer, configuration, log):
-    host = configuration.get("host", "127.0.0.1")
-    port = configuration.get("port", suggest_port_number_for_service(SERVICE))
+def _lowercase(value: Any) -> Any:
+    """Converts strings to lowercase and leaves other values intact."""
+    return value.lower() if isinstance(value, str) else value
+
+
+def _make_optional_without_default(schema: dict[str, Any]) -> None:
+    """Marks a field as optional in the configuration form and removes its
+    ``null`` default value, which the array widget of the form cannot show.
+    """
+    schema.pop("default", None)
+    schema["required"] = False
+
+
+class RCUDPConfig(BaseModel):
+    """Configuration model for the rc_udp extension."""
+
+    model_config = ConfigDict(validate_by_name=True)
+
+    host: str = Field(
+        default="127.0.0.1",
+        title="Host",
+        description=(
+            "IP address of the host that the server should listen for incoming "
+            "UDP datagrams. Use an empty string to listen on all interfaces, or "
+            "127.0.0.1 to listen on localhost only"
+        ),
+        json_schema_extra={"propertyOrder": 10},
+    )
+
+    port: OptionalPort = Field(
+        default=None,
+        title="Port",
+        description=(
+            "Port that the server should listen on. Untick the checkbox to "
+            "let the server derive the port number from its own base port."
+        ),
+        json_schema_extra=suggested_port_json_schema(SERVICE, propertyOrder=20),
+    )
+
+    bytes_per_channel: Annotated[
+        Literal[1, 2], WithJsonSchema({"type": "integer", "minimum": 1, "maximum": 2})
+    ] = Field(
+        default=2,
+        alias="bytesPerChannel",
+        title="Bytes per channel",
+        description="Number of bytes per channel in each UDP packet",
+    )
+
+    endianness: Annotated[Literal["big", "little"], BeforeValidator(_lowercase)] = (
+        Field(
+            default="little",
+            title="Endianness",
+            description="Endianness of each incoming packet",
+            json_schema_extra={
+                "options": {
+                    "enum_titles": [
+                        "Big endian (network byte order, MSB first)",
+                        "Little endian (LSB first)",
+                    ]
+                }
+            },
+        )
+    )
+
+    range: Annotated[
+        tuple[int, int] | None,
+        WithJsonSchema(
+            {
+                "type": "array",
+                "format": "table",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {"type": "integer"},
+            }
+        ),
+    ] = Field(
+        default=None,
+        title="Override channel range",
+        json_schema_extra=_make_optional_without_default,
+    )
+    """Lower and upper bound of each channel in the incoming packets; the upper
+    bound is exclusive. ``None`` means the full range of the channel width.
+    """
+
+    timeout: float = Field(
+        default=1,
+        ge=0,
+        title="Timeout",
+        description=(
+            "Number of seconds that must pass without receiving a UDP "
+            "packet to consider the RC connection as lost. Zero means "
+            "to disable the timeout."
+        ),
+    )
+
+
+async def run(app: SkybrushServer, configuration: RCUDPConfig, log):
+    host = configuration.host
+    port = configuration.port
+    if port is None:
+        port = suggest_port_number_for_service(SERVICE)
     formatted_address = format_socket_address((host, port))
 
-    endianness = str(configuration.get("endianness", "little")).lower()
-    bytes_per_channel = int(configuration.get("bytesPerChannel", 2))
-    if endianness not in ("big", "little"):
-        log.error("Endianness must be 'big' or 'little', disabling extension")
-        return
-    if bytes_per_channel != 1 and bytes_per_channel != 2:
-        log.error("Bytes per RC channel must be 1 or 2, disabling extension")
-        return
+    endianness = configuration.endianness
+    bytes_per_channel = configuration.bytes_per_channel
 
-    timeout = float(configuration.get("timeout", 1))
-    if timeout < 0:
-        timeout = 0
+    timeout = configuration.timeout
     if timeout == 0:
         timeout = float("inf")
 
-    value_range = parse_range(configuration.get("range"))
+    value_range = configuration.range
 
     decoder = (
         decode_one_byte_per_channel
@@ -81,18 +177,6 @@ async def run(app: SkybrushServer, configuration, log):
         app.connection_registry.use(connection, name="UDP RC input"),
     ):
         await app.supervise(connection, task=handler)
-
-
-def parse_range(value: Any) -> tuple[int, int] | None:
-    """Parses the 'range' parameter from the configuration and returns the
-    lower and upper bound of each channel; the upper bound is exclusive.
-    """
-    if value is None:
-        return None
-    elif isinstance(value, (list, tuple)) and len(value) == 2:
-        return tuple(value)
-    else:
-        raise ValueError("range must be None or an array of length 2")
 
 
 def decode_one_byte_per_channel(data: bytes) -> Sequence[int]:
@@ -189,72 +273,4 @@ async def handle_udp_datagrams(
 dependencies = ("rc",)
 description = "RC input source using UDP datagrams"
 tags = "experimental"
-schema = {
-    "properties": {
-        "host": {
-            "type": "string",
-            "title": "Host",
-            "description": (
-                "IP address of the host that the server should listen for incoming "
-                "UDP datagrams. Use an empty string to listen on all interfaces, or "
-                "127.0.0.1 to listen on localhost only"
-            ),
-            "default": "127.0.0.1",
-            "propertyOrder": 10,
-        },
-        "port": {
-            "type": "integer",
-            "title": "Port",
-            "description": (
-                "Port that the server should listen on. Untick the checkbox to "
-                "let the server derive the port number from its own base port."
-            ),
-            "minimum": 1,
-            "maximum": 65535,
-            "default": suggest_port_number_for_service(SERVICE),
-            "required": False,
-            "propertyOrder": 20,
-        },
-        "bytesPerChannel": {
-            "type": "integer",
-            "title": "Bytes per channel",
-            "minimum": 1,
-            "maximum": 2,
-            "default": 2,
-            "description": "Number of bytes per channel in each UDP packet",
-        },
-        "endianness": {
-            "type": "string",
-            "title": "Endianness",
-            "description": "Endianness of each incoming packet",
-            "default": "little",
-            "enum": ["big", "little"],
-            "options": {
-                "enum_titles": [
-                    "Big endian (network byte order, MSB first)",
-                    "Little endian (LSB first)",
-                ]
-            },
-        },
-        "range": {
-            "title": "Override channel range",
-            "type": "array",
-            "format": "table",
-            "minItems": 2,
-            "maxItems": 2,
-            "items": {"type": "integer"},
-            "required": False,
-        },
-        "timeout": {
-            "title": "Timeout",
-            "type": "number",
-            "minimum": 0,
-            "default": 1,
-            "description": (
-                "Number of seconds that must pass without receiving a UDP "
-                "packet to consider the RC connection as lost. Zero means "
-                "to disable the timeout."
-            ),
-        },
-    }
-}
+schema = RCUDPConfig

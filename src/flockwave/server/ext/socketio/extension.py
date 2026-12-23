@@ -6,17 +6,18 @@ Socket.IO connections.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from enum import Enum
 from functools import partial
 from json import JSONDecoder
 from logging import Logger
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import parse_qs
 
 from flockwave.encoders.json import create_json_encoder
 from flockwave.networking import format_socket_address
+from pydantic import BaseModel, Field, WithJsonSchema
 from trio import open_nursery, sleep_forever
 
 from flockwave.server.model import Client, CommunicationChannel
@@ -136,30 +137,38 @@ class SocketIOProtocol(Enum):
     SOCKETIO_V5 = ("socketio-v5", "sio5", TrioServerForSocketIOV5, 4)
 
 
-def get_enabled_protocols(
-    configuration: dict[str, Any], logger: Logger
-) -> list[SocketIOProtocol]:
-    """Retrieves the list of enabled Socket.IO protocols from the configuration.
+SocketIOProtocolCode = Literal["socketio-v4", "socketio-v5"]
+"""Type of the identifiers of the supported Socket.IO protocols in the
+configuration.
+"""
 
-    Returns:
-        a list containing the enabled Socket.IO protocols from the configuration.
-    """
-    protocols: Iterable[str] | None = configuration.get("protocols")
-    if protocols is not None and not isinstance(protocols, (list, tuple)):
-        logger.warning("'protocols' configuration key must be a list, ignoring")
-        protocols = None
+DEFAULT_PROTOCOLS: tuple[SocketIOProtocolCode, ...] = ("socketio-v4", "socketio-v5")
+"""Socket.IO protocols that are enabled by default."""
 
-    result: list[SocketIOProtocol] = []
-    for protocol_code in protocols or ("socketio-v4", "socketio-v5"):
-        try:
-            protocol = SocketIOProtocol.from_string(protocol_code)
-            result.append(protocol)
-        except Exception:
-            logger.warning(
-                f"Ignoring unknown protocol from configuration: {protocol_code!r}"
-            )
 
-    return result
+class SocketIOConfig(BaseModel):
+    """Configuration model for the socketio extension."""
+
+    protocols: Annotated[
+        list[SocketIOProtocolCode],
+        WithJsonSchema(
+            {
+                "type": "array",
+                "format": "checkbox",
+                "uniqueItems": True,
+                "items": {
+                    "type": "string",
+                    "enum": ["socketio-v4", "socketio-v5"],
+                    "options": {"enum_titles": ["Socket.IO v4", "Socket.IO v5"]},
+                },
+            }
+        ),
+    ] = Field(
+        default_factory=lambda: list(DEFAULT_PROTOCOLS),
+        title="Enabled protocols",
+        description="Socket.IO protocol versions that clients may connect with.",
+        json_schema_extra={"default": list(DEFAULT_PROTOCOLS)},
+    )
 
 
 class SocketIOCommunicationHandler:
@@ -259,9 +268,12 @@ class SocketIOCommunicationHandler:
 ############################################################################
 
 
-async def run(app, configuration: dict[str, Any], logger: Logger):
+async def run(app, configuration: SocketIOConfig, logger: Logger):
     # Check whether the user has enabled Socket.IO v4, Socket.IO v5 or both.
-    protocols = get_enabled_protocols(configuration, logger)
+    protocols = [
+        SocketIOProtocol.from_string(code)
+        for code in dict.fromkeys(configuration.protocols)
+    ]
     if not protocols:
         logger.warning("No protocols enabled in configuration")
         return
@@ -324,4 +336,4 @@ async def run(app, configuration: dict[str, Any], logger: Logger):
 
 dependencies = ("http_server",)
 description = "Socket.IO communication channel"
-schema = {}
+schema = SocketIOConfig

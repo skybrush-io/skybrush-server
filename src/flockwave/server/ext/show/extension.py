@@ -3,13 +3,14 @@ from __future__ import annotations
 from collections.abc import Generator, Sequence
 from contextlib import ExitStack, contextmanager
 from math import inf
-from typing import Any
+from typing import Annotated, Any
 
 from flockwave.concurrency import CancellableTaskGroup
+from pydantic import BaseModel, Field, WithJsonSchema
 from trio import Nursery, TooSlowError, fail_after, open_nursery, sleep_forever
 from trio_util import periodic
 
-from flockwave.server.ext.base import Extension
+from flockwave.server.ext.base import TypedConfigExtension
 from flockwave.server.ext.clocks import ClocksExtensionAPI
 from flockwave.server.ext.events import Dispatcher, EventsExtensionAPI
 from flockwave.server.ext.signals import SignalsExtensionAPI
@@ -25,7 +26,43 @@ from .logging import ShowUploadLoggingMiddleware
 __all__ = ("construct", "dependencies", "description")
 
 
-class DroneShowExtension(Extension):
+class DroneShowExtensionConfig(BaseModel):
+    """Configuration model for the show extension."""
+
+    default_start_method: Annotated[
+        StartMethod,
+        WithJsonSchema(
+            {
+                "type": "string",
+                "enum": [StartMethod.RC.value, StartMethod.AUTO.value],
+                "options": {
+                    "enum_titles": [
+                        StartMethod.RC.describe(),
+                        StartMethod.AUTO.describe(),
+                    ],
+                },
+            }
+        ),
+    ] = Field(default=StartMethod.RC, title="Default start method for shows")
+
+    point_of_no_return_seconds: float = Field(
+        default=-10,
+        title="Point of no return for clock synchronization (seconds)",
+        description=(
+            "The number of seconds elapsed on the show clock that acts as "
+            'a "point of no return" threshold. When the show is authorized '
+            "to start and the show clock runs beyond this time (in seconds), "
+            "the show clock stops following the external timecode. "
+            "Adjusting, stopping or restarting the external timecode does "
+            "not affect the show clock any more, and neither do changes of "
+            "the start time. Deauthorizing the show restores the "
+            "synchronization. Typically you want to set this to a negative "
+            "value."
+        ),
+    )
+
+
+class DroneShowExtension(TypedConfigExtension[DroneShowExtensionConfig]):
     """Extension that prepares the server to be able to manage drone shows.
 
     The extension provides three signals via the `signals` extension; `show:start`
@@ -151,7 +188,7 @@ class DroneShowExtension(Extension):
         except Exception as ex:
             return hub.acknowledge(message, outcome=False, reason=str(ex))
 
-    async def run(self, app, configuration, logger):
+    async def run(self, app, configuration: DroneShowExtensionConfig, logger):
         assert self.log is not None
 
         self._clock = ShowClock()
@@ -167,28 +204,15 @@ class DroneShowExtension(Extension):
             "SHOW-SETLIGHTS": self.handle_SHOW_SETLIGHTS,
         }
 
-        self._config.start_method = StartMethod(
-            configuration.get("default_start_method", "rc")
-        )
-
-        try:
-            point_of_no_return_seconds = int(
-                configuration.get("point_of_no_return_seconds", -10)
-            )
-        except ValueError:
-            self.log.warning(
-                "Invalid value for 'point_of_no_return_seconds' in configuration, "
-                "using default value of -10 seconds"
-            )
-            point_of_no_return_seconds = -10
-
+        self._config.start_method = configuration.default_start_method
+        point_of_no_return_seconds = configuration.point_of_no_return_seconds
         self._clock_sync.point_of_no_return_seconds = point_of_no_return_seconds
 
         self.log.info(
             "Default show start method: %s", self._config.start_method.describe()
         )
         self.log.info(
-            "Timecode synchronization suspends at T = %d seconds while the show "
+            "Timecode synchronization suspends at T = %g seconds while the show "
             "is authorized to start",
             point_of_no_return_seconds,
         )
@@ -573,32 +597,4 @@ class DroneShowExtension(Extension):
 construct = DroneShowExtension
 dependencies = ("clocks", "events", "signals")
 description = "Support for managing drone shows"
-schema = {
-    "properties": {
-        "default_start_method": {
-            "type": "string",
-            "title": "Default start method for shows",
-            "enum": [StartMethod.RC.value, StartMethod.AUTO.value],
-            "default": StartMethod.RC.value,
-            "options": {
-                "enum_titles": [StartMethod.RC.describe(), StartMethod.AUTO.describe()],
-            },
-        },
-        "point_of_no_return_seconds": {
-            "type": "number",
-            "title": "Point of no return for clock synchronization (seconds)",
-            "description": (
-                "The number of seconds elapsed on the show clock that acts as "
-                'a "point of no return" threshold. When the show is authorized '
-                "to start and the show clock runs beyond this time (in seconds), "
-                "the show clock stops following the external timecode. "
-                "Adjusting, stopping or restarting the external timecode does "
-                "not affect the show clock any more, and neither do changes of "
-                "the start time. Deauthorizing the show restores the "
-                "synchronization. Typically you want to set this to a negative "
-                "value."
-            ),
-            "default": -10,
-        },
-    }
-}
+schema = DroneShowExtensionConfig

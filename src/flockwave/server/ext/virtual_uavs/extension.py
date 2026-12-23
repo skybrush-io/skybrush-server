@@ -15,7 +15,8 @@ from trio import open_nursery, sleep, sleep_forever
 
 from flockwave.server.registries.errors import RegistryFull
 
-from ..base import UAVExtension
+from ..base import TypedConfigUAVExtension
+from .config import VirtualUAVsConfig
 from .driver import VirtualUAV, VirtualUAVDriver
 from .fw_upload import FIRMWARE_UPDATE_TARGET_ID
 from .placement import place_drones
@@ -24,7 +25,9 @@ from .wind import SimulatedWind
 __all__ = ("construct", "dependencies")
 
 
-class VirtualUAVProviderExtension(UAVExtension[VirtualUAVDriver]):
+class VirtualUAVProviderExtension(
+    TypedConfigUAVExtension[VirtualUAVDriver, VirtualUAVsConfig]
+):
     """Extension that creates one or more virtual UAVs in the server."""
 
     _delay: float = 1
@@ -43,36 +46,26 @@ class VirtualUAVProviderExtension(UAVExtension[VirtualUAVDriver]):
     def _create_driver(self):
         return VirtualUAVDriver()
 
-    def configure(self, configuration):
+    def configure(self, configuration: VirtualUAVsConfig) -> None:
         super().configure(configuration)
 
         assert self.app is not None
         assert self._driver is not None
 
         # Get the number of UAVs to create and the format of the IDs
-        count = configuration.get("count", 0)
-        id_format = configuration.get("id_format", "VIRT-{0}")
-
-        # Specify the default takeoff area
-        default_takeoff_area = {"type": "grid", "spacing": 5}
+        count = configuration.count
+        id_format = configuration.id_format
 
         # Set the status updater thread frequency
-        self.delay = configuration.get("delay", 1)
-
-        # Get the center of the home positions
-        if "origin" not in configuration and "center" in configuration:
-            if self.log:
-                self.log.warning("'center' is deprecated; use 'origin' instead")
-            configuration["origin"] = configuration.pop("center")
+        self.delay = configuration.delay
 
         # Create a transformation from flat Earth to GPS
-        origin_amsl = (
-            configuration["origin"][2] if len(configuration["origin"]) > 2 else None
-        )
+        origin = configuration.origin
+        origin_amsl = origin[2] if len(origin) > 2 else None
         coordinate_system = {
-            "origin": configuration["origin"][:2],
-            "orientation": configuration.get("orientation", 0),
-            "type": configuration.get("type", "nwu"),
+            "origin": origin[:2],
+            "orientation": configuration.orientation,
+            "type": configuration.type,
         }
         trans = FlatEarthToGPSCoordinateTransformation.from_json(coordinate_system)
 
@@ -80,12 +73,12 @@ class VirtualUAVProviderExtension(UAVExtension[VirtualUAVDriver]):
         home_positions = [
             FlatEarthCoordinate(x=vec.x, y=vec.y, amsl=origin_amsl, ahl=0)
             for vec in place_drones(
-                count, **configuration.get("takeoff_area", default_takeoff_area)
+                count, **configuration.takeoff_area.get_placement_arguments()
             )
         ]
 
         # add stochasticity to positions and headings if needed
-        if configuration.get("add_noise", False):
+        if configuration.add_noise:
             # define noise levels here
             position_noise = 0.2
             heading_noise = 3
@@ -117,27 +110,17 @@ class VirtualUAVProviderExtension(UAVExtension[VirtualUAVDriver]):
             for id, home, heading in zip(uav_ids, home_positions, headings)
         ]
 
-    def configure_driver(self, driver: VirtualUAVDriver, configuration):
+    def configure_driver(
+        self, driver: VirtualUAVDriver, configuration: VirtualUAVsConfig
+    ) -> None:
         # Set whether the virtual drones should be armed after boot
-        driver.uavs_armed_after_boot = bool(configuration.get("arm_after_boot"))
-        driver.use_battery_percentages = bool(
-            configuration.get("use_battery_percentages", True)
-        )
-        driver.battery_auto_recharging = bool(
-            configuration.get("battery_auto_recharging", True)
-        )
+        driver.uavs_armed_after_boot = configuration.arm_after_boot
+        driver.use_battery_percentages = configuration.use_battery_percentages
+        driver.battery_auto_recharging = configuration.battery_auto_recharging
 
-        # "wind" may also be a boolean that turns the wind on or off with the
-        # default settings
-        wind = configuration.get("wind", True)
-        if wind is None:
-            wind = False
-        if isinstance(wind, bool):
-            wind = {"enabled": wind}
-        if wind.get("enabled", True):
-            driver.wind = SimulatedWind(
-                speed=wind.get("speed", 4), direction=wind.get("direction", 270)
-            )
+        wind = configuration.wind
+        if wind.enabled:
+            driver.wind = SimulatedWind(speed=wind.speed, direction=wind.direction)
         else:
             driver.wind = None
 

@@ -46,6 +46,7 @@ from flockwave.server.ext.timesync.constants import (
 from flockwave.server.ext.udp import UDPConfig
 from flockwave.server.ext.unix import UnixDomainSocketConfig
 from flockwave.server.ext.virtual_clocks import VirtualClocksConfig
+from flockwave.server.ext.virtual_connections import VirtualConnectionsConfig
 
 PYDANTIC_EXTENSIONS = (
     "audit_log",
@@ -78,6 +79,8 @@ PYDANTIC_EXTENSIONS = (
     "udp",
     "unix",
     "virtual_clocks",
+    "virtual_connections",
+    "virtual_uavs",
 )
 """Extensions that declare their configuration with a Pydantic model."""
 
@@ -132,6 +135,7 @@ def test_schema_is_pydantic_model_and_inline(name: str):
         (UnixDomainSocketConfig, {"pool_size": 1000}),
         (FDConfig, {"in_": 0, "out": 1}),
         (VirtualClocksConfig, {"ids": []}),
+        (VirtualConnectionsConfig, {"count": 0, "id_format": "virtualConnection{0}"}),
         (RCConfig, {"debug": False}),
         (FrontendConfig, {"path": "", "route": "/app"}),
         (AuditLogConfig, {"max_age": 365}),
@@ -214,6 +218,7 @@ def test_unix_socket_default_path():
         (UnixDomainSocketConfig, {"pool_size": 0}),
         (FDConfig, {"in": -1}),
         (VirtualClocksConfig, {"ids": "clock"}),
+        (VirtualConnectionsConfig, {"count": -1}),
         (AuditLogConfig, {"max_age": -1}),
         (DroneShowExtensionConfig, {"default_start_method": "manual"}),
         (DroneShowExtensionConfig, {"point_of_no_return_seconds": "soon"}),

@@ -4,7 +4,9 @@ Useful primarily for debugging purposes and for testing the server without
 having access to real hardware that provides UAV position and velocity data.
 """
 
+from .config import VirtualUAVsConfig
 from .extension import construct, dependencies, description, enhancers
-from .schema import schema
 
 __all__ = ("construct", "dependencies", "description", "enhancers", "schema")
+
+schema = VirtualUAVsConfig

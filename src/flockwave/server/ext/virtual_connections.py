@@ -10,11 +10,32 @@ Useful primarily for debugging purposes.
 """
 
 from flockwave.connections import Connection, ConnectionBase
+from pydantic import BaseModel, Field
 from trio import current_time, open_nursery, sleep, sleep_until
 
 from flockwave.server.model import ConnectionPurpose
 
 __all__ = ()
+
+
+class VirtualConnectionsConfig(BaseModel):
+    """Configuration model for the virtual_connections extension."""
+
+    count: int = Field(
+        default=0,
+        ge=0,
+        title="Count",
+        description="The number of virtual connections to provide",
+    )
+
+    id_format: str = Field(
+        default="virtualConnection{0}",
+        title="ID format",
+        description=(
+            "Python format string that determines the names of the virtual "
+            "connections. It receives the index of the connection."
+        ),
+    )
 
 
 class VirtualConnection(ConnectionBase):
@@ -51,23 +72,12 @@ class VirtualConnection(ConnectionBase):
         await self.close()
 
 
-async def worker(app, configuration, logger):
+async def worker(app, configuration: VirtualConnectionsConfig, logger):
     """Runs the main worker task of the extension when at least one client
     is connected.
-
-    The configuration object supports the following keys:
-
-    ``count``
-        The number of virtual connections to provide
-
-    ``id_format``
-        String template that defines how the names of the virtual
-        connections should be generated; must be in the format accepted
-        by the ``str.format()`` method in Python when given the
-        connection index as its argument.
     """
-    count = configuration.get("count", 0)
-    id_format = configuration.get("id_format", "virtualConnection{0}")
+    count = configuration.count
+    id_format = configuration.id_format
 
     async with open_nursery() as nursery:
         for index in range(count):
@@ -84,3 +94,6 @@ async def _handle_single_connection(app, connection: Connection, name: str) -> N
         purpose=ConnectionPurpose.debug,  # type: ignore
     ):
         await app.supervise(connection, task=VirtualConnection.close_soon)
+
+
+schema = VirtualConnectionsConfig

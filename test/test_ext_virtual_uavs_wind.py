@@ -5,6 +5,7 @@ from statistics import fmean, pstdev
 from flockwave.gps.vectors import GPSCoordinate
 from pytest import approx, raises
 
+from flockwave.server.ext.virtual_uavs.config import VirtualUAVsConfig
 from flockwave.server.ext.virtual_uavs.driver import VirtualUAVDriver
 from flockwave.server.ext.virtual_uavs.extension import VirtualUAVProviderExtension
 from flockwave.server.ext.virtual_uavs.wind import (
@@ -140,22 +141,32 @@ def test_extension_configures_wind():
     extension = VirtualUAVProviderExtension()
     driver = VirtualUAVDriver()
 
-    extension.configure_driver(driver, {})
+    extension.configure_driver(driver, VirtualUAVsConfig.model_validate({}))
     assert driver.wind is not None
     assert driver.wind.mean_speed == 4
     assert driver.wind.mean_direction == 270
 
-    extension.configure_driver(driver, {"wind": {"speed": 10, "direction": 45}})
+    extension.configure_driver(
+        driver,
+        VirtualUAVsConfig.model_validate({"wind": {"speed": 10, "direction": 45}}),
+    )
     assert driver.wind is not None
     assert driver.wind.mean_speed == 10
     assert driver.wind.mean_direction == 45
 
-    extension.configure_driver(driver, {"wind": {"enabled": False}})
+    extension.configure_driver(
+        driver, VirtualUAVsConfig.model_validate({"wind": {"enabled": False}})
+    )
     assert driver.wind is None
 
-    extension.configure_driver(driver, {"wind": True})
+    extension.configure_driver(driver, VirtualUAVsConfig.model_validate({"wind": True}))
     assert driver.wind is not None
     assert driver.wind.mean_speed == 4
 
-    extension.configure_driver(driver, {"wind": False})
+    extension.configure_driver(
+        driver, VirtualUAVsConfig.model_validate({"wind": False})
+    )
+    assert driver.wind is None
+
+    extension.configure_driver(driver, VirtualUAVsConfig.model_validate({"wind": None}))
     assert driver.wind is None

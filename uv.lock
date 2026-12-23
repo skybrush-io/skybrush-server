@@ -890,16 +890,16 @@ serial = [
 
 [[package]]
 name = "flockwave-ext"
-version = "2.1.3"
+version = "2.1.4"
 source = { registry = "https://pypi.fury.io/skybrush/" }
 dependencies = [
     { name = "blinker" },
     { name = "semver" },
     { name = "trio" },
 ]
-sdist = { url = "https://pypi.fury.io/skybrush/-/ver_29htGV/flockwave-ext-2.1.3.tar.gz", hash = "sha256:6195728de76af31fbf4c4bdc73cec070351ef1001bf26cc98a24aefad447a07d" }
+sdist = { url = "https://pypi.fury.io/skybrush/-/ver_KbjNH/flockwave-ext-2.1.4.tar.gz", hash = "sha256:b0ee7b019040df7cd75cef05bdb21a34e34c617f4aecdc25c77d8eb8815a7328" }
 wheels = [
-    { url = "https://pypi.fury.io/skybrush/-/ver_1Bpob4/flockwave_ext-2.1.3-py3-none-any.whl", hash = "sha256:d56d9ccd2788670778a01649a35921c5015a9100e39c9ee4580584d7e1867623" },
+    { url = "https://pypi.fury.io/skybrush/-/ver_f2Cpc/flockwave_ext-2.1.4-py3-none-any.whl", hash = "sha256:7a4327bfa3cb084137e814780b7380c42125f65ffeada3e7e60c06bbf5ec6e71" },
 ]
 
 [[package]]
@@ -1121,7 +1121,7 @@ requires-dist = [
     { name = "flockwave-app-framework", extras = ["daemon"], specifier = ">=3.6.0,<4.0.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "flockwave-async", specifier = ">=4.0.0,<5.0.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "flockwave-conn", extras = ["rpc", "serial"], specifier = ">=9.3.1,<10.0.0", index = "https://pypi.fury.io/skybrush/" },
-    { name = "flockwave-ext", specifier = ">=2.1.2,<3.0.0", index = "https://pypi.fury.io/skybrush/" },
+    { name = "flockwave-ext", specifier = ">=2.1.4,<3.0.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "flockwave-flockctrl", marker = "extra == 'collmot'", specifier = ">=4.0.0", index = "https://pypi.collmot.com/" },
     { name = "flockwave-gps", specifier = ">=6.0.0,<7.0.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "flockwave-logger", specifier = ">=3.0.0,<4.0.0", index = "https://pypi.fury.io/skybrush/" },

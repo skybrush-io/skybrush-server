@@ -206,7 +206,7 @@ def _extract_fallback_location_from_configuration(obj: Any) -> Location:
         if len(pos) > 2:
             alt = float(pos[2]) if isinstance(pos[2], (int, float)) else None
 
-    acc = obj.get("fixed")
+    acc = obj.get("accuracy")
     acc = float(acc) if isinstance(acc, (int, float)) else -1
     if acc < 0:
         acc = -1

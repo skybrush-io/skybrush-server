@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MAVFTP no longer sends every packet twice on links with a round-trip time above
   100 milliseconds.
 
+- The fixed fallback location of the `location` extension now uses its
+  configured accuracy.
+
 ## [2.66.0] - 2026-12-16
 
 ### Added

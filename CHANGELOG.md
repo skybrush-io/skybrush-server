@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.67.0] - 2026-12-24
 
 ### Changed
 
@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the web interface even if the app is installed in a system-wide location and
   your user does not have permission to overwrite the system-wide config file.
 
+### Fixed
+
+- MAVFTP no longer sends every packet twice on links with a round-trip time above
+  100 milliseconds.
+
+- The fixed fallback location of the `location` extension now uses its
+  configured accuracy.
+
 ### Deprecated
 
 - JSON and JSONC formatted configuration files are now deprecated. Users with
@@ -34,14 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   STATUSTEXT targets given as a list, or routing entries given as a string or as
   a single number. Not considered a breaking change as the top-level key
   has been deprecated in May 2023 in version 2.13.0.
-
-### Fixed
-
-- MAVFTP no longer sends every packet twice on links with a round-trip time above
-  100 milliseconds.
-
-- The fixed fallback location of the `location` extension now uses its
-  configured accuracy.
 
 ## [2.66.0] - 2026-12-16
 

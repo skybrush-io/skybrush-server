@@ -1,0 +1,21 @@
+# This is an example configuration file for Skybrush Server that configures
+# the server with a single virtual drone.
+#
+# The file is in TOML format. Lines starting with a hash are comments.
+
+# Make the server listen on all interfaces so it can be connected to from
+# other machines
+[EXTENSIONS.http_server]
+host = ""
+
+# Add virtual drone provider
+[EXTENSIONS.virtual_uavs]
+enabled = true
+count = 1
+id_format = "{0:03}"
+
+# Home position of the drone, in lon-lat-AMSL format
+origin = [18.915125, 47.486305, 215]
+
+# Initial heading of the drone, in degrees, North = 0, East = 90 and so on
+orientation = 59

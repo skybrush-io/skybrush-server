@@ -1,0 +1,17 @@
+# This is the main configuration file for Skybrush Server, pre-configured
+# for indoor shows with Crazyflie drones.
+#
+# The file is in TOML format. Lines starting with a hash are comments.
+
+# Make the server listen on all interfaces so it can be connected to from
+# other machines
+[EXTENSIONS.http_server]
+host = ""
+
+# Listen for Crazyflie drones
+[EXTENSIONS.crazyflie]
+enabled = true
+
+# Start shows automatically by default, don't expect an RC to be present
+[EXTENSIONS.show]
+default_start_method = "auto"

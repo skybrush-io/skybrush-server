@@ -18,8 +18,9 @@ from .version import __version__
     "-c",
     "--config",
     type=click.Path(resolve_path=True),
-    help="Name of the configuration file to load; defaults to "
-    "skybrush-proxy.cfg in the current directory",
+    multiple=True,
+    help="Name of a configuration file to load. May be given multiple times; "
+    "later files take precedence over earlier ones.",
 )
 @click.option(
     "-d", "--debug/--no-debug", default=False, help="Start the proxy in debug mode"

@@ -13,7 +13,7 @@ from hypercorn.trio import serve
 from jwt import decode
 from trio import current_time, sleep
 
-from flockwave.server.utils.packaging import is_packaged
+from flockwave.server.utils.packaging import get_system_config_dirs, is_packaged
 
 from .asgi_app import app as asgi_app
 from .asgi_app import update_api
@@ -23,6 +23,14 @@ from .workers import WorkerManager
 __all__ = ("app",)
 
 PACKAGE_NAME = __name__.rpartition(".")[0]
+
+APP_FULL_NAME = "Skybrush Gateway"
+"""Full name of the application. Also used as the name of its configuration
+and data directories.
+"""
+
+ORGANIZATION = "CollMot Robotics"
+"""Name of the organization that publishes the application."""
 
 
 class SkybrushGatewayServer(DaemonApp):
@@ -177,10 +185,15 @@ class SkybrushGatewayServer(DaemonApp):
             else:
                 break
 
+    def _get_system_config_dirs(self) -> list[str]:
+        return get_system_config_dirs(super()._get_system_config_dirs())
+
     def _setup_app_configurator(self, configurator: AppConfigurator) -> None:
         configurator.safe = is_packaged()
 
 
 ############################################################################
 
-app = SkybrushGatewayServer("skybrush-gateway", PACKAGE_NAME)
+app = SkybrushGatewayServer(
+    "skybrush-gateway", PACKAGE_NAME, full_name=APP_FULL_NAME, organization=ORGANIZATION
+)

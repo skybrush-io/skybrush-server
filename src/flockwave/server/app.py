@@ -19,7 +19,7 @@ from trio import (
 
 from flockwave.server.ports import set_base_port
 from flockwave.server.utils import divide_by, rename_keys
-from flockwave.server.utils.packaging import is_packaged
+from flockwave.server.utils.packaging import get_system_config_dirs, is_packaged
 
 from .commands import CommandExecutionManager, CommandExecutionStatus
 from .errors import NotSupportedError
@@ -65,6 +65,14 @@ from .registries import (
 __all__ = ("app",)
 
 PACKAGE_NAME = __name__.rpartition(".")[0]
+
+APP_FULL_NAME = "Skybrush Server"
+"""Full name of the application. Also used as the name of its configuration
+and data directories.
+"""
+
+ORGANIZATION = "CollMot Robotics"
+"""Name of the organization that publishes the application."""
 
 UAV_COMMAND_HANDLERS: dict[str, tuple[str, MessageBodyTransformationSpec | None]] = {
     "LOG-INF": ("get_log_list", None),
@@ -930,7 +938,9 @@ class SkybrushServer(DaemonApp):
 
         return response
 
-    def prepare(self, config: str | None = None, debug: bool = False) -> int | None:
+    def prepare(
+        self, config: str | Sequence[str] | None = None, debug: bool = False
+    ) -> int | None:
         self._registry_full_error_counts = Counter()
 
         self.run_in_background(self.command_execution_manager.run)
@@ -974,7 +984,7 @@ class SkybrushServer(DaemonApp):
 
         # Create an object that can be used to get hold of commonly used
         # directories within the app
-        self.dirs = AppDirs("Skybrush Server", "CollMot Robotics")
+        self.dirs = AppDirs(APP_FULL_NAME, ORGANIZATION)
 
         # Create an object to hold information about all the registered
         # communication channel types that the server can handle
@@ -1369,6 +1379,9 @@ class SkybrushServer(DaemonApp):
         cfg["ext_manager"] = {}
         cfg["license"] = {}
 
+    def _get_system_config_dirs(self) -> list[str]:
+        return get_system_config_dirs(super()._get_system_config_dirs())
+
     def _setup_app_configurator(self, configurator: AppConfigurator) -> None:
         configurator.key_filter = str.isupper
         configurator.merge_keys = ["EXTENSIONS", "MESSAGE_RATE_LIMITS"]
@@ -1377,7 +1390,9 @@ class SkybrushServer(DaemonApp):
 
 ############################################################################
 
-app = SkybrushServer("skybrush", PACKAGE_NAME)
+app = SkybrushServer(
+    "skybrush", PACKAGE_NAME, full_name=APP_FULL_NAME, organization=ORGANIZATION
+)
 
 # ######################################################################## #
 

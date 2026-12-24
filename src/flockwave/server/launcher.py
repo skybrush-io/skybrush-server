@@ -23,7 +23,9 @@ from .version import __version__
     "-c",
     "--config",
     type=click.Path(resolve_path=True),
-    help="Name of the configuration file to load",
+    multiple=True,
+    help="Name of a configuration file to load. May be given multiple times; "
+    "later files take precedence over earlier ones.",
 )
 @click.option(
     "-d", "--debug/--no-debug", default=False, help="Start the server in debug mode"
@@ -46,7 +48,7 @@ from .version import __version__
 )
 @click.version_option(version=__version__)
 def start(
-    config: str,
+    config: tuple[str, ...],
     port: int | None = None,
     debug: bool = False,
     quiet: bool = False,

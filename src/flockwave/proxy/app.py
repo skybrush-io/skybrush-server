@@ -15,13 +15,21 @@ from flockwave.connections import (
 from flockwave.networking import format_socket_address
 from trio import open_nursery, sleep_forever
 
-from flockwave.server.utils.packaging import is_packaged
+from flockwave.server.utils.packaging import get_system_config_dirs, is_packaged
 
 from .logger import log
 
 __all__ = ("app",)
 
 PACKAGE_NAME = __name__.rpartition(".")[0]
+
+APP_FULL_NAME = "Skybrush Proxy"
+"""Full name of the application. Also used as the name of its configuration
+and data directories.
+"""
+
+ORGANIZATION = "CollMot Robotics"
+"""Name of the organization that publishes the application."""
 
 CRLF = b"\r\n"
 CRLFCRLF = b"\r\n\r\n"
@@ -198,10 +206,15 @@ class SkybrushProxyServer(DaemonApp):
             conn, task=self.run_remote_connection, policy=None
         )
 
+    def _get_system_config_dirs(self) -> list[str]:
+        return get_system_config_dirs(super()._get_system_config_dirs())
+
     def _setup_app_configurator(self, configurator: AppConfigurator) -> None:
         configurator.safe = is_packaged()
 
 
 ############################################################################
 
-app = SkybrushProxyServer("skybrush-proxy", PACKAGE_NAME)
+app = SkybrushProxyServer(
+    "skybrush-proxy", PACKAGE_NAME, full_name=APP_FULL_NAME, organization=ORGANIZATION
+)

@@ -829,16 +829,18 @@ wheels = [
 
 [[package]]
 name = "flockwave-app-framework"
-version = "3.6.0"
+version = "4.0.0"
 source = { registry = "https://pypi.fury.io/skybrush/" }
 dependencies = [
     { name = "exceptiongroup" },
     { name = "json5" },
+    { name = "platformdirs" },
+    { name = "tomlkit" },
     { name = "trio" },
 ]
-sdist = { url = "https://pypi.fury.io/skybrush/-/ver_1abDIL/flockwave-app-framework-3.6.0.tar.gz", hash = "sha256:2740e277177b79a459f4726775e4b64c4a45c8bbedf26502d08442e1d89331d1" }
+sdist = { url = "https://pypi.fury.io/skybrush/-/ver_1elEfK/flockwave-app-framework-4.0.0.tar.gz", hash = "sha256:14df6bb5b647e2c9af60567f3ec8ae12742b193773dbc169b018f50bd240d14b" }
 wheels = [
-    { url = "https://pypi.fury.io/skybrush/-/ver_aYmQ/flockwave_app_framework-3.6.0-py3-none-any.whl", hash = "sha256:c4d062b5baff975be9702902c593b0b1fca5254551d325a281321a96a5f9dcf3" },
+    { url = "https://pypi.fury.io/skybrush/-/ver_GkKUl/flockwave_app_framework-4.0.0-py3-none-any.whl", hash = "sha256:6181649778378369ff83b1c833c35730514a781861d1471be156b1060f80f4b8" },
 ]
 
 [package.optional-dependencies]
@@ -1118,7 +1120,7 @@ requires-dist = [
     { name = "crcmod-plus", specifier = ">=2.1.0,<3.0.0" },
     { name = "deprecated", specifier = ">=1.2.18,<2.0.0" },
     { name = "fastjsonschema", specifier = ">=2.21.1,<3.0.0" },
-    { name = "flockwave-app-framework", extras = ["daemon"], specifier = ">=3.6.0,<4.0.0", index = "https://pypi.fury.io/skybrush/" },
+    { name = "flockwave-app-framework", extras = ["daemon"], specifier = ">=4.0.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "flockwave-async", specifier = ">=4.0.0,<5.0.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "flockwave-conn", extras = ["rpc", "serial"], specifier = ">=9.3.1,<10.0.0", index = "https://pypi.fury.io/skybrush/" },
     { name = "flockwave-ext", specifier = ">=2.1.4,<3.0.0", index = "https://pypi.fury.io/skybrush/" },
@@ -3128,6 +3130,15 @@ wheels = [
 [package.optional-dependencies]
 msgpack = [
     { name = "msgpack" },
+]
+
+[[package]]
+name = "tomlkit"
+version = "0.15.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
 ]
 
 [[package]]

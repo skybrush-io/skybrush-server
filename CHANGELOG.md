@@ -13,6 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value instead of replacing it with a default, and the log lists every invalid
   value.
 
+- Skybrush Server now supports loading the configuration from the standard
+  system-wide and user-specific data directories of the operating system.
+
+- Saving the configuration file from the web user interface will now save it
+  to the most specific location on the system that is writable by the user
+  running the server. As a consequence, you can now save the configuration from
+  the web interface even if the app is installed in a system-wide location and
+  your user does not have permission to overwrite the system-wide config file.
+
+### Deprecated
+
+- JSON and JSONC formatted configuration files are now deprecated. Users with
+  existing JSON and JSONC configuration files should migrate to TOML files to
+  prevent a warning at startup.
+
 ### Removed
 
 - The MAVLink extension no longer accepts a top-level `connections` key,

@@ -203,8 +203,9 @@ async def _fetch_kp_index_from_noaa() -> KpIndexData:
         except Exception:
             continue
 
-        # Kp-index values are from char 63, 2 character per Kp-index
-        values = [int(line[x : (x + 2)]) for x in range(63, 79, 2)]
+        # The estimated planetary Kp-index values start at char 63 and they are
+        # separated by whitespace. Missing values are denoted by -1.00
+        values = [float(value) for value in line[63:].split()]
         date += timedelta(hours=1.5)
         dt = timedelta(hours=3)
 

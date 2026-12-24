@@ -1,5 +1,5 @@
 [version]
-current = "2.67.0"
+current = "2.67.1"
 regex = '''
   (?P<major>\d+)
   \.

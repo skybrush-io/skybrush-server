@@ -1157,7 +1157,7 @@ requires-dist = [
     { name = "skybrush-ext-flight-report", marker = "extra == 'pro'", specifier = ">=1.0.3", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-flockctrl", marker = "extra == 'collmot'", specifier = ">=4.2.1", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-map-cache", marker = "extra == 'pro'", specifier = ">=1.1.1", index = "https://pypi.collmot.com/" },
-    { name = "skybrush-ext-show-pro", marker = "extra == 'pro'", specifier = ">=1.0.4", index = "https://pypi.collmot.com/" },
+    { name = "skybrush-ext-show-pro", marker = "extra == 'pro'", specifier = ">=1.1.0", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-sidekick", marker = "extra == 'pro'", specifier = ">=1.2.1", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-skynet", marker = "extra == 'pro'", specifier = ">=0.6.0", index = "https://pypi.collmot.com/" },
     { name = "skybrush-ext-studio", marker = "extra == 'pro'", specifier = ">=1.10.0", index = "https://pypi.collmot.com/" },
@@ -2493,11 +2493,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/33/d0/9297d7d8dd74767b4
 
 [[package]]
 name = "python-dotenv"
-version = "1.2.4"
+version = "1.2.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/74/26/2fbeedb218a787a5eea551c7532cac4e009f83d689dd2faa0d0353473f86/python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0", size = 60824, upload-time = "2026-10-01T05:36:10Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/6c/4ad2b1fd498588b670e69dede1e18e9e12674789105b7bf0e373abbd06f2/python_dotenv-1.2.5.tar.gz", hash = "sha256:1167a9181eac99aaee333b23145ef2c9c4f616bb079738aa7f4ccd2bbcaac245", size = 73214, upload-time = "2026-12-26T03:55:13.294Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc", size = 23266, upload-time = "2026-10-01T05:36:08.633Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/a4/fcf237989bf55cbec89815d0520bc804748ff216537b905b8bc1efa902b6/python_dotenv-1.2.5-py3-none-any.whl", hash = "sha256:073c49d7fb901a4825ab4a42bb8c4b18e1a13b7b920344888a6f40dc1f9ae300", size = 25450, upload-time = "2026-12-26T03:55:11.797Z" },
 ]
 
 [[package]]
@@ -2546,14 +2546,14 @@ wheels = [
 
 [[package]]
 name = "python-slugify"
-version = "9.2.1"
+version = "10.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "text-unidecode" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/79/e372831f1d0f467731876d01ce3ed7caa4377cc63ade39104ad655e2c116/python_slugify-9.2.1.tar.gz", hash = "sha256:6fc4952279d6f757f4d1a3f4818a2a712d17aeaa38e5123a44bda56df81fe37c", size = 69991, upload-time = "2026-12-07T14:00:40.036Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/12/8d/2c06ddf520bc94b5f96314370f1bdf4402d941e9e3318773f6c9d0fb0905/python_slugify-10.0.0.tar.gz", hash = "sha256:c6c7b3fa27e1890a60a48b667b51ba2ce93aa38f4338b6af9593315aa8068cc4", size = 77914, upload-time = "2026-12-26T21:56:10.802Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/97/c1/0ccb7dcc3c1101c9b08fff8b82997010dc1a7356755092e7e5142079adfe/python_slugify-9.2.1-py3-none-any.whl", hash = "sha256:e8632a79ae1acda22ce0fc0d57e996dcd996fcb8fab6e4bfdf94c60ad7bfa0d8", size = 17558, upload-time = "2026-12-07T14:00:38.991Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/2b/36e7cb2c860f72f0ca8e8588a4938300574939dc1a73ad3211ff12029f21/python_slugify-10.0.0-py3-none-any.whl", hash = "sha256:417c0ad5f367f79315686caf2753ff0a528b6dadd02888a9669d019359583f45", size = 16896, upload-time = "2026-12-26T21:56:09.939Z" },
 ]
 
 [package.optional-dependencies]
@@ -2883,16 +2883,17 @@ wheels = [
 
 [[package]]
 name = "skybrush-ext-show-pro"
-version = "1.0.4"
+version = "1.1.0"
 source = { registry = "https://pypi.collmot.com/" }
 dependencies = [
+    { name = "pydantic" },
     { name = "skybrush-opt-rs" },
     { name = "skybrush-studio" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://pypi.collmot.com/packages/skybrush_ext_show_pro-1.0.4.tar.gz", hash = "sha256:065183ef73088cbefa28fc0100b748d60ca8d97329b4239f096987fb3f350456" }
+sdist = { url = "https://pypi.collmot.com/packages/skybrush_ext_show_pro-1.1.0.tar.gz", hash = "sha256:b59e1ede0a4306f29793377c6df684cd74c8e2a42a9062c0d978ed76082506c1" }
 wheels = [
-    { url = "https://pypi.collmot.com/packages/skybrush_ext_show_pro-1.0.4-py3-none-any.whl", hash = "sha256:cec3fa0bcaa0b89729b52bd7db36e55f73f069533cb1d208368d2880b5273dac" },
+    { url = "https://pypi.collmot.com/packages/skybrush_ext_show_pro-1.1.0-py3-none-any.whl", hash = "sha256:31bde2add54c5c4ab6f1ccf70dbe734ed033800a25fd0f2458f1f52e6e2e2202" },
 ]
 
 [[package]]
@@ -2951,14 +2952,14 @@ wheels = [
 
 [[package]]
 name = "skybrush-ext-webui"
-version = "1.3.0"
+version = "1.3.1"
 source = { registry = "https://pypi.fury.io/skybrush/" }
 dependencies = [
     { name = "flockwave-app-framework" },
 ]
-sdist = { url = "https://pypi.fury.io/skybrush/-/ver_258PdZ/skybrush-ext-webui-1.3.0.tar.gz", hash = "sha256:eb59f4cd84286c3b33c2caad19d328fe05f3be1b29d2346dbf34f7423e0c9243" }
+sdist = { url = "https://pypi.fury.io/skybrush/-/ver_2gjGka/skybrush-ext-webui-1.3.1.tar.gz", hash = "sha256:e864aa7f2feb623bc0b3a68eb31efcddab84910a93b2cdb2638d5c6fc9a892c6" }
 wheels = [
-    { url = "https://pypi.fury.io/skybrush/-/ver_1x9jn6/skybrush_ext_webui-1.3.0-py3-none-any.whl", hash = "sha256:36b69b8aed7a7729f79ec11b8196eeb49638527d1dc7d179e6c864763e5cd35c" },
+    { url = "https://pypi.fury.io/skybrush/-/ver_1GCiDZ/skybrush_ext_webui-1.3.1-py3-none-any.whl", hash = "sha256:00c101f8bd1eeb259b736e8ac30a2173a9f86caf75fbf6cb26d944793387c2d8" },
 ]
 
 [[package]]
